@@ -101,6 +101,18 @@ podman run --rm -it --name gufo-server \
 
 Add `--log-progress` to show prefill, decode, speed, and speculative-acceptance progress in the server output. Point `--model` at the first shard; Gufo loads the remaining numbered shards. Add `--speculative mtp --mtp-model /models/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf` for the tested Flash Next MTP path. DeepSeek uses its own `--dspark-model` sidecar flag. Keep these auxiliary GGUFs separate from the target weights.
 
+The Gufo image builds XRT core, coreutil and the AMD XDNA userspace plugin
+together from the pinned xdna-driver source and its XRT submodule. For NPU
+speech, pass `--device /dev/accel/accel0` and use `gufo serve tts --npu`.
+The host kernel must support opening the NPU with shared virtual addressing
+(SVA). Seeing the device file alone does not establish that SVA is working.
+
+To test an XRT change with an existing Gufo release, supply its immutable
+image reference as the build argument `GUFO_RUNTIME`. This retains the Gufo
+and ROCm binaries while rebuilding the XRT userspace stage. Omit the argument
+for a full source build.
+
+
 > [!IMPORTANT]
 > `rocm-10.0-engramhalo` is the exception to the usual Strix Halo `--load-mode none`
 > guidance. Its SSD-resident engram profile requires `-lm mmap --lazy-mode on`;
