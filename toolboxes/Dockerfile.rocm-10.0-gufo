@@ -1,5 +1,6 @@
 # Experimental source-pinned Gufo ROCm 10.0 toolbox for gfx1151.
 ARG GUFO_RUNTIME=gufo-runtime
+ARG GUFO_COMMIT=425e3513cfe62d99646f0222c471b24506223505
 FROM registry.fedoraproject.org/fedora:44 AS xrt
 
 # Build the userspace shim and the XRT revision pinned by its submodule.
@@ -32,6 +33,27 @@ RUN cmake -S . -B build -G Ninja \
     && install -m 0644 build/xrt/src/gen/xrt/detail/version-git.h build/xrt/src/gen/xrt/detail/version-slim.h \
          /opt/xilinx/xrt/include/xrt/detail/
 
+# Compile Gufo's device programs and Linux host dispatch libraries together.
+FROM xrt AS npu-designs
+RUN dnf -y --nodocs --setopt=install_weak_deps=False install clang python3-pip \
+    && dnf clean all \
+    && cmake --build build --target xclbinutil --parallel "$BUILD_JOBS" \
+    && install -m 0755 build/xrt/src/runtime_src/tools/xclbinutil/xclbinutil /usr/local/bin/
+RUN python3 -m venv /opt/iron && /opt/iron/bin/pip install --no-cache-dir \
+      'https://github.com/Xilinx/mlir-aie/releases/download/v1.4.5/mlir_aie-1.4.5-cp314-cp314-manylinux_2_35_x86_64.whl#sha256=6a6e5c3ad99225c49de84232f2d4e25cdbca696bbe53e6197c82726f1467ba70' \
+      'https://github.com/Xilinx/llvm-aie/releases/download/nightly/llvm_aie-22.0.0.2026111101%2B81af12b7-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl#sha256=a207047b3a5bc987766b17230713d2b0c9ac05c0682783bc728b23450e69bf68' \
+      numpy==2.5.4 ml_dtypes==0.6.0 cloudpickle==3.1.2
+ARG GUFO_REPOSITORY=https://github.com/gufo-org/gufo.git
+ARG GUFO_COMMIT
+WORKDIR /opt/gufo
+RUN git init -q && git fetch --depth=1 "$GUFO_REPOSITORY" "$GUFO_COMMIT" \
+    && git checkout --detach FETCH_HEAD \
+    && cmake -S cmake/npu-designs -B build -G Ninja \
+         -DGUFO_IRON_PYTHON=/opt/iron/bin/python3 -DGUFO_NPU_HOST_CXX=/usr/bin/clang++ \
+         -DCMAKE_INSTALL_PREFIX=/usr/local \
+    && cmake --build build --target npu_designs --parallel 2 \
+    && cmake --install build
+
 FROM registry.fedoraproject.org/fedora:44 AS builder
 
 RUN <<'EOF'
@@ -60,7 +82,7 @@ ENV ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
 
 ARG GUFO_REPOSITORY=https://github.com/gufo-org/gufo.git
 COPY --from=xrt /opt/xilinx/xrt /opt/xilinx/xrt
-ARG GUFO_COMMIT=425e3513cfe62d99646f0222c471b24506223505
+ARG GUFO_COMMIT
 ARG BUILD_JOBS=4
 WORKDIR /opt/gufo
 RUN git clone --filter=blob:none --single-branch --branch main --no-checkout "$GUFO_REPOSITORY" . \
@@ -83,7 +105,7 @@ RUN git clone --filter=blob:none --single-branch --branch main --no-checkout "$G
 FROM registry.fedoraproject.org/fedora-minimal:44 AS gufo-runtime
 
 ARG GUFO_REPOSITORY=https://github.com/gufo-org/gufo.git
-ARG GUFO_COMMIT=425e3513cfe62d99646f0222c471b24506223505
+ARG GUFO_COMMIT
 LABEL org.opencontainers.image.source="$GUFO_REPOSITORY" \
       org.opencontainers.image.revision="$GUFO_COMMIT" \
       org.opencontainers.image.title="Gufo ROCm 10.0 for Strix Halo"
@@ -126,6 +148,8 @@ CMD ["/bin/bash"]
 
 # A published Gufo runtime can also be selected to qualify the userspace-only change.
 FROM ${GUFO_RUNTIME}
+ARG GUFO_COMMIT
+COPY --from=npu-designs /usr/local/share/gufo/npu/ /usr/local/share/gufo/npu/
 COPY --from=xrt /opt/xilinx/xrt/lib/ /opt/xilinx/xrt/lib/
 COPY --from=xrt /opt/xilinx/xrt/license/ /opt/xilinx/xrt/license/
 RUN echo /usr/local/lib > /etc/ld.so.conf.d/gufo.conf \
@@ -143,3 +167,9 @@ RUN echo /usr/local/lib > /etc/ld.so.conf.d/gufo.conf \
 
 # XRT opens core and the XDNA plugin at runtime, beyond the dependencies ldd sees.
 RUN python3 -c "import ctypes as c, os; [c.CDLL(name, mode=os.RTLD_NOW) for name in ('libxrt_coreutil.so.2', 'libxrt_core.so.2', 'libxrt_driver_xdna.so.2', '/usr/local/lib/gufo/libgufo_npu_xrt.so')]"
+
+# Keep the device programs and the host runtime on the same Gufo revision.
+RUN gufo --version | head -n 1 | grep -F "($GUFO_COMMIT)" \
+    && cd /usr/local/share/gufo/npu \
+    && test -s npu-artifacts.txt \
+    && while IFS= read -r artifact; do test -s "$artifact" || exit 1; done < npu-artifacts.txt

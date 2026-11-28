@@ -102,15 +102,25 @@ podman run --rm -it --name gufo-server \
 Add `--log-progress` to show prefill, decode, speed, and speculative-acceptance progress in the server output. Point `--model` at the first shard; Gufo loads the remaining numbered shards. Add `--speculative mtp --mtp-model /models/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf` for the tested Flash Next MTP path. DeepSeek uses its own `--dspark-model` sidecar flag. Keep these auxiliary GGUFs separate from the target weights.
 
 The Gufo image builds XRT core, coreutil and the AMD XDNA userspace plugin
-together from the pinned xdna-driver source and its XRT submodule. For NPU
-speech, pass `--device /dev/accel/accel0` and use `gufo serve tts --npu`.
-The host kernel must support opening the NPU with shared virtual addressing
-(SVA). Seeing the device file alone does not establish that SVA is working.
+from the pinned xdna-driver source and its XRT submodule. A separate build
+stage compiles Gufo's NPU programs and Linux dispatch libraries from the
+same Gufo revision using IRON, Peano and XRT's `xclbinutil`.
 
-To test an XRT change with an existing Gufo release, supply its immutable
-image reference as the build argument `GUFO_RUNTIME`. This retains the Gufo
-and ROCm binaries while rebuilding the XRT userspace stage. Omit the argument
-for a full source build.
+For NPU speech, expose `/dev/accel/accel0` to the container, grant its user
+access to the device's render group, and run
+`gufo serve tts --model /models/VoiceDesign --npu`. The host needs working
+IOMMU shared virtual addressing (SVA). The Gufo process also needs sufficient
+locked memory for XRT buffer mappings. A 16 MiB memlock limit fails on the
+first 64 MiB mapping on Strix Halo. A non-root VoiceDesign 1.7B service
+synthesized successfully with an 8 GiB soft and hard memlock limit
+(`--ulimit memlock=8589934592:8589934592` in Podman). This was tested with
+NPU runtime power control set to `on`. Budget host memory for the NPU as
+well as the integrated GPU, which share system RAM.
+
+To qualify the NPU changes against an existing Gufo runtime, pass its immutable
+image reference as `GUFO_RUNTIME` and its full revision (from `gufo --version`)
+as `GUFO_COMMIT`. The build verifies the revision before shipping the designs.
+Omit `GUFO_RUNTIME` for a full source build.
 
 
 > [!IMPORTANT]
