@@ -99,7 +99,25 @@ podman run --rm -it --name gufo-server \
   --served-model-name Qwen3.8-Flash-Next-UD-Q4_K_XL
 ```
 
-Add `--log-progress` to show prefill, decode, speed, and speculative-acceptance progress in the server output. Point `--model` at the first shard; Gufo loads the remaining numbered shards. Add `--speculative mtp --mtp-model /models/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf` for the tested Flash Next MTP path. DeepSeek uses its own `--dspark-model` sidecar flag. Keep these auxiliary GGUFs separate from the target weights.
+Add `--log-progress` to show prefill, decode, speed, and speculative-acceptance progress in the server output.
+Point `--model` at the first shard; Gufo loads the remaining numbered shards.
+Add `--speculative mtp --mtp-model /models/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf` for the tested Flash Next MTP path.
+DeepSeek uses its own `--dspark-model` sidecar flag. Keep these auxiliary GGUFs separate from the target weights.
+
+The Gufo image builds XRT core, coreutil and the AMD XDNA userspace plugin from the pinned xdna-driver source and its XRT submodule.
+A separate build stage compiles Gufo's NPU programs and Linux dispatch libraries from the same Gufo revision using IRON, Peano and XRT's `xclbinutil`.
+
+For NPU speech, expose `/dev/accel/accel0` to the container, grant its user access to the device's render group, and run `gufo serve tts --model /models/VoiceDesign --npu`.
+The host needs working IOMMU shared virtual addressing (SVA).
+The Gufo process also needs sufficient locked memory for XRT buffer mappings; running as a rootless container, VoiceDesign 1.7B service synthesized successfully with an 8 GiB soft and hard memlock limit (`--ulimit memlock=8589934592:8589934592` in Podman).
+
+This was tested with NPU runtime power control set to `on`.
+Budget host memory for the NPU as well as the integrated GPU, which share system RAM; the numbers provided above are meant to be a reference point - your specific requirements may differ.
+
+To qualify the NPU changes against an existing Gufo runtime, pass its immutable image reference as `GUFO_RUNTIME` and its full revision (from `gufo --version`) as `GUFO_COMMIT`.
+The build verifies the revision before shipping the designs.
+Omit `GUFO_RUNTIME` for a full source build.
+
 
 > [!IMPORTANT]
 > `rocm-10.0-engramhalo` is the exception to the usual Strix Halo `--load-mode none`
