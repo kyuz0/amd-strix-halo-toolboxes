@@ -1,0 +1,19 @@
+# Standalone official Loom runtime for gfx1151.
+ARG ROCM_BASE=docker.io/kyuz0/amd-strix-halo-toolboxes@sha256:628beac7f9e5ba3d71cbf31fa9da46ae77ae8588eb1b0c9cc7749dda903ac3da
+FROM ${ROCM_BASE}
+ARG LOOM_VERSION=0.3.0
+RUN microdnf -y --nodocs --setopt=install_weak_deps=0 install python3 python3-pip \
+    && microdnf clean all \
+    && python3 -m venv /opt/loom \
+    && /opt/loom/bin/python -m pip install --no-cache-dir "hrx-loom[hf]==${LOOM_VERSION}" \
+    && /opt/loom/bin/python -m pip freeze > /opt/loom/installed-packages.txt \
+    && ln -s /opt/loom/bin/loom-serve /opt/loom/bin/llama-server-loom
+COPY loom-server.py /usr/local/bin/loom-server
+RUN chmod 755 /usr/local/bin/loom-server \
+    && /usr/local/bin/loom-server --version \
+    && /opt/loom/bin/loom-serve --help
+ENV PATH=/opt/loom/bin:$PATH PYTHONNOUSERSITE=1
+LABEL org.opencontainers.image.title="Standalone Loom for Strix Halo" \
+      org.opencontainers.image.source="https://github.com/ROCm/hrx-system" \
+      org.opencontainers.image.version="${LOOM_VERSION}"
+CMD ["/bin/bash"]

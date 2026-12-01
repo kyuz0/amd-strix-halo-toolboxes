@@ -57,6 +57,10 @@ These are stable, tested containers that are automatically rebuilt whenever the 
 
 ### Experimental / Custom Toolboxes
 
+The standalone Loom image is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom`. It runs the official [Loom runtime](https://rocm.github.io/hrx-system/loom/) with Inkling 2 Mini Q4 XL and DSpark on gfx1151. It provides the native chat API and dashboard. The `poll-loom` workflow checks PyPI every four hours and rebuilds for a new `hrx-loom` release; recipe changes also trigger builds. Each build pins its release version and publishes rolling and timestamped image tags. Manual builds use the **Build & Publish Loom** workflow, with an optional exact `loom_version`.
+
+Use AI Toolbox Cockpit's **Loom** backend to download the pinned model package and bind its target/drafter weights. The image also provides `loom-server --package /models/Inkling-2-Mini-Loom-53127fe1/package/model.json --context 1048576 --speculation dspark`. Mount your models directory at `/models`, pass `/dev/dri` and `/dev/kfd`, and publish port8000 to localhost. Use `--speculation disabled` for ordinary decoding; `--draft-tokens` overrides the package's draft depth. Context accepts any positive integer; the engine determines capacity. This profile covers text input. The separate `hrx-staging` image runs HRX-enabled llama.cpp.
+
 These use nightly or custom backend stacks. Their rebuild policy is noted below.
 
 | Container Tag | Backend/Stack | Purpose / Notes |

@@ -1,0 +1,63 @@
+name: Poll Loom Releases & Trigger Build
+
+on:
+  schedule:
+    - cron: '20 */4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - toolboxes/Dockerfile.rocm-10.0-loom
+      - toolboxes/loom-server.py
+      - .github/workflows/poll-loom.yaml
+      - .github/workflows/build-loom.yml
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: poll-loom
+  cancel-in-progress: false
+
+jobs:
+  poll-and-trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install registry inspector
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+
+      - name: Compare upstream with published image and trigger build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          LATEST_VERSION=$(python3 -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("https://pypi.org/pypi/hrx-loom/json"))["info"]["version"])')
+          [[ "$LATEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid Loom release" >&2; exit 1; }
+          if [[ "$EVENT_NAME" != push ]]; then
+            if CONFIG=$(skopeo inspect --config docker://docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom 2>registry-error.txt); then
+              PUBLISHED_VERSION=$(jq -er '.config.Labels["org.opencontainers.image.version"]' <<< "$CONFIG")
+              if [[ "$LATEST_VERSION" == "$PUBLISHED_VERSION" ]]; then
+                echo "Published Loom $LATEST_VERSION is current."
+                exit 0
+              fi
+            elif ! grep -Eqi 'manifest unknown|name unknown|manifest.*not found' registry-error.txt; then
+              cat registry-error.txt >&2
+              exit 1
+            fi
+          fi
+          # A single publication workflow owns the Loom image channel.
+          if [[ "$EVENT_NAME" != push ]]; then
+            for STATUS in queued in_progress pending waiting requested; do
+              RUNS=$(gh api "repos/$GH_REPO/actions/workflows/build-loom.yml/runs?status=$STATUS&per_page=100")
+              if jq -e '.workflow_runs | length > 0' <<< "$RUNS" >/dev/null; then
+                echo "A Loom publication is active; next poll will retry if needed."
+                exit 0
+              fi
+            done
+          fi
+          gh workflow run build-loom.yml --repo "$GH_REPO" --ref main -f loom_version="$LATEST_VERSION"
+          echo "Dispatched Loom build for $LATEST_VERSION"
