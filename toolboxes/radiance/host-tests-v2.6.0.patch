@@ -1,0 +1,72 @@
+diff --git a/tests/front_test.cpp b/tests/front_test.cpp
+index 3ebead8..08ec53a 100644
+--- a/tests/front_test.cpp
++++ b/tests/front_test.cpp
+@@ -828,6 +828,11 @@ TEST(dp_prefill_virtual_pool_routes_by_prefix_hit_least_busy_and_failover) {
+     std::atomic<int64_t> hit0{0}, hit1{0};
+     std::atomic<bool> refuse0{false}, refuse1{false};
+     std::atomic<int> takes0{0}, takes1{0};
++    std::atomic<bool> overlap_takes{false};
++    std::mutex take_mu;
++    std::condition_variable take_cv;
++    int take_arrivals = 0;
++    bool release_takes = false;
+
+     auto make_pre = [&](const std::string& name, std::atomic<int64_t>* hit,
+                         std::atomic<bool>* refuse, std::atomic<int>* takes) {
+@@ -838,10 +843,16 @@ TEST(dp_prefill_virtual_pool_routes_by_prefix_hit_least_busy_and_failover) {
+             d.handoff.probe_prefix = [hit](const std::vector<int32_t>&) {
+                 return hit->load(std::memory_order_acquire);
+             };
+-            d.handoff.take = [L, refuse, takes](int64_t from, int64_t to, const ParcelLayout&)
++            d.handoff.take = [&, L, refuse, takes](int64_t from, int64_t to, const ParcelLayout&)
+                 -> std::shared_ptr<KVParcel> {
+                 if (refuse->load(std::memory_order_acquire)) return nullptr;
+                 takes->fetch_add(1);
++                if (overlap_takes.load(std::memory_order_acquire)) {
++                    std::unique_lock<std::mutex> lk(take_mu);
++                    ++take_arrivals;
++                    take_cv.notify_all();
++                    take_cv.wait(lk, [&] { return release_takes; });
++                }
+                 auto p = std::make_shared<KVParcel>();
+                 p->layout = L;
+                 p->first_token = from;
+@@ -918,12 +929,21 @@ TEST(dp_prefill_virtual_pool_routes_by_prefix_hit_least_busy_and_failover) {
+     const int base0 = takes0.load(), base1 = takes1.load();
+     std::vector<std::thread> workers;
+     std::atomic<int> ok_cnt{0};
++    overlap_takes.store(true, std::memory_order_release);
+     for (int t = 0; t < 4; ++t) {
+         workers.emplace_back([&]() {
+             if (send_once().status == 200) ok_cnt.fetch_add(1);
+         });
+     }
++    bool all_arrived;
++    {
++        std::unique_lock<std::mutex> lk(take_mu);
++        all_arrived = take_cv.wait_for(lk, std::chrono::seconds(30), [&] { return take_arrivals == 4; });
++        release_takes = true;
++    }
++    take_cv.notify_all();
+     for (auto& w : workers) w.join();
++    CHECK(all_arrived);
+     CHECK_EQ(ok_cnt.load(), 4);
+     CHECK_EQ(takes0.load() - base0, 2);
+     CHECK_EQ(takes1.load() - base1, 2);
+diff --git a/tests/mem_test.cpp b/tests/mem_test.cpp
+index 5b00633..874f7dd 100644
+--- a/tests/mem_test.cpp
++++ b/tests/mem_test.cpp
+@@ -8164,8 +8164,9 @@ TEST(vram_budget_kv_zero_dense_offload_gets_1mib_kv_pool) {
+         Config c = derive_config();
+         c.placement = pl;
+         VramFacts f = hand_facts(false);
+-        f.capacity = 32 * GiB;
+-        f.free = 31 * GiB;
++        // The zero-KV fallback needs an oversized dense model, not a real 31 GiB CPU pool.
++        f.capacity = 2 * GiB;
++        f.free = GiB;
+         f.kv_ceiling = 0;
+         f.kv_fixed = 0;
+         f.kv_one = 0;

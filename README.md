@@ -29,6 +29,7 @@ This is a hobby project maintained in my spare time. If you find these toolboxes
 ## Table of Contents
 
 - [Supported Toolboxes](#supported-toolboxes)
+- [Radiance ROCm 10.1 toolbox](#radiance-rocm-101-toolbox)
 - [Temporary llama.cpp ROCm inference workaround](#temporary-llamacpp-rocm-inference-workaround)
 - [Manual container setup](#manual-container-setup)
 - [Legacy Benchmark Archive](#legacy-benchmark-archive)
@@ -65,6 +66,7 @@ These use nightly or custom backend stacks. Their rebuild policy is noted below.
 
 | Container Tag | Backend/Stack | Purpose / Notes |
 | :--- | :--- | :--- |
+| `radiance-rocm-10.1` | Radiance + ROCm 10.1 | Native Qwen4 IQ8R-RTN with bundled DFlash2 on 128 GB gfx1151; manual stable-release build. |
 | `rocm-10.0-maya` | Maya + ROCm 10.0 (Experimental) | GLM-5.3-Flash Maya-S24 with MTP and DeepSeek-V4.1-Flash-1017 Maya-S with DSpark on 128 GB Strix Halo. Tracks the latest stable Maya release, checked every four hours. |
 | `rocm-10.0-gufo` | Gufo + ROCm 10.0 (Experimental) | Builds [Gufo upstream main](https://github.com/gufo-org/gufo/tree/main), including the merged [benchmark API changes](https://github.com/gufo-org/gufo/pull/286) and [opt-in server progress logging](https://github.com/gufo-org/gufo/pull/289). The previous fork image was validated on Qwen3.8 Flash Next UD-Q4_K_XL with shared-Q8 MTP, DeepSeek V4 Flash 0731 mixed IQ2/Q2/Q8 with DSpark, and Qwen3.8 27B UD-Q4_K_XL. Automatically rebuilt when upstream main changes; checked every four hours. Manual builds use workflow argument `rocm-10.0-gufo`. |
 | `rocm-10.0-engramhalo` | ROCm 10.0 (Experimental) | ROCm 10.0 port of [`Aristo94/EngramHalo.cpp:strix-halo-qwen4exp`](https://github.com/Aristo94/EngramHalo.cpp/tree/strix-halo-qwen4exp), tuned for Qwen3.8-Flash-Next on Strix Halo with sparse QSA gather, SSD-backed engram loading, and a standalone MTP sidecar. The fork's published validation uses ROCm 7.14; this ROCm 10.0 image is experimental and manual-build only. Read the [required configuration and limitations](https://github.com/Aristo94/EngramHalo.cpp/blob/strix-halo-qwen4exp/docs/strix-halo/README.md) before use. |
@@ -76,6 +78,40 @@ These use nightly or custom backend stacks. Their rebuild policy is noted below.
 | `rocm-7.2.4-turboquant` | ROCm 7.2.4 (Custom) | Custom TurboQuant build for AMD Strix Halo. Manual build only. |
 | `therock-nightly` | TheRock Nightly | Tracks the latest TheRock `gfx1151` nightly tarball from AMD's current `nightly.repo.amd.com` release stream using the [official release layout](https://github.com/ROCm/TheRock/blob/main/RELEASES.md). A dedicated poller auto-builds it when AMD publishes a new tarball. |
 | `hrx-staging` | HRX (Experimental) | Builds AMD's [HRX-enabled llama.cpp staging tree](https://github.com/ROCm/ggml-staging-automation) with its pinned `hrx-system`, `llama.cpp`, and TheRock revisions. The upstream build bundles the runtime libraries, so the image needs no separate ROCm installation. Intended here for Strix Halo (`gfx1151`) on Linux; model coverage is still evolving. Manual build only. See [local build and validation steps](docs/building.md#experimental-hrx-toolbox). |
+
+### Radiance ROCm 10.1 toolbox
+
+The [Radiance recipe](toolboxes/Dockerfile.radiance-rocm-10.1) builds the native engine for gfx1151. Radiance 2.6.0 was tested on 128 GB Strix Halo with [Qwen4-35B-A3B IQ8R-RTN](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iq8r-rtn/tree/7e3f4bfd8a54687af4be6066ee30508b51b7e84b), including a sampled response, active DFlash2 and 1,048,320 input plus 256 output tokens. The 58.2 GB `.rad` file contains the model, n-gram table and drafter; GGUF files are not accepted by this engine.
+
+Use one session and an 80 GiB GPU allocation for this model on 128 GB hosts. Save the following as `server.yaml`:
+
+```yaml
+server:
+  host: 127.0.0.1
+  port: 18949
+cards: [0]
+models:
+  Qwen4-35B-A3B:
+    model: /models/qwen4-35b-a3b-iq8r-df2.rad
+    max-model-len: 1048576
+    max-num-seqs: 1
+    gpu-memory-mib: 81920
+    kv-cache-dtype: bf16
+    num-speculative-tokens: 7
+    reasoning-effort: high
+```
+
+```sh
+podman run --rm -it --network host \
+  --device /dev/kfd --device /dev/dri --group-add keep-groups \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  -v /absolute/path/to/native-model-directory:/models:ro \
+  -v "$PWD/server.yaml":/server.yaml:ro \
+  docker.io/kyuz0/amd-strix-halo-toolboxes:radiance-rocm-10.1 \
+  radiance --config /server.yaml
+```
+
+The API listens at `http://127.0.0.1:18949/v1`. Set `num-speculative-tokens: 0` for target-only generation. The [publication workflow](.github/workflows/build-radiance.yml) accepts the latest stable release or an exact source commit and publishes both an immutable tag and the rolling channel.
 
 ### Maya ROCm 10.0 toolbox
 
