@@ -7,19 +7,24 @@ from pathlib import Path
 import subprocess
 
 
-def deployment(package, name, context, speculation, draft_tokens=None):
+def deployment(package, name, context, speculation, draft_tokens=None, preset=None, rows=1):
     if type(context) is not int or context < 1:
         raise ValueError("Context must be a positive integer.")
-    if speculation not in {"disabled", "dspark"}:
-        raise ValueError("Select Disabled or DSpark speculative decoding.")
+    if speculation not in {"disabled", "dspark", "mtp"}:
+        raise ValueError("Select Disabled, DSpark or MTP speculative decoding.")
     if draft_tokens is not None and (type(draft_tokens) is not int or draft_tokens < 1):
         raise ValueError("Draft tokens must be a positive integer or omitted for Auto.")
-    definition = {"kind": "text", "context_capacity": context, "rows": 1}
+    if type(rows) is not int or rows < 1:
+        raise ValueError("Rows must be a positive integer.")
+    definition = {"kind": "text", "context_capacity": context, "rows": rows}
     if speculation == "disabled":
         definition["draft_depth"] = 0
     elif draft_tokens is not None:
         definition["draft_depth"] = draft_tokens
-    return {"name": name, "model": {"path": str(package)}, "definition": definition}
+    model = {"path": str(package)}
+    if preset:
+        model["preset"] = preset
+    return {"name": name, "model": model, "definition": definition}
 
 
 def main():
@@ -29,8 +34,11 @@ def main():
     parser.add_argument("--model-name", default="Inkling-2-Mini")
     parser.add_argument("--context", type=int, default=1048576)
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--speculation", choices=["disabled", "dspark"], default="dspark")
+    parser.add_argument("--speculation", choices=["disabled", "dspark", "mtp"], default="dspark")
     parser.add_argument("--draft-tokens", type=int)
+    parser.add_argument("--preset")
+    parser.add_argument("--active-completion", action="store_true")
+    parser.add_argument("--rows", type=int, default=1)
     parser.add_argument("--pool-backing", choices=["elastic", "fixed"], default="elastic")
     args = parser.parse_args()
     if args.version:
@@ -41,7 +49,7 @@ def main():
         parser.error("port must be between 1 and 65535")
     try:
         data = deployment(args.package.resolve(), args.model_name, args.context,
-                          args.speculation, args.draft_tokens)
+                          args.speculation, args.draft_tokens, args.preset, args.rows)
     except ValueError as error:
         parser.error(str(error))
     path = Path("/tmp") / ("loom-deployment-" + str(os.getpid()) + ".json")
@@ -49,7 +57,8 @@ def main():
     # Preserve the host's existing workload-watcher recognition without changing
     # the engine: this symlink points to the official loom-serve executable.
     binary = "/opt/loom/bin/llama-server-loom"
-    os.execv(binary, [binary, "--model=" + str(path), "--device=amdgpu://",
+    device = "amdgpu://?completion_spin_ns=4294967295" if args.active_completion else "amdgpu://"
+    os.execv(binary, [binary, "--model=" + str(path), "--device=" + device,
                      "--pool_backing=" + args.pool_backing,
                      "--parameter_mode=file", "--listen=0.0.0.0:" + str(args.port)])
 

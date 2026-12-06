@@ -58,9 +58,11 @@ These are stable, tested containers that are automatically rebuilt whenever the 
 
 ### Experimental / Custom Toolboxes
 
-The standalone Loom image is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom`. It runs the official [Loom runtime](https://rocm.github.io/hrx-system/loom/) with Inkling 2 Mini Q4 XL and DSpark on gfx1151. It provides the native chat API and dashboard. The `poll-loom` workflow checks PyPI every four hours and rebuilds for a new `hrx-loom` release; recipe changes also trigger builds. Each build pins its release version and publishes rolling and timestamped image tags. Manual builds use the **Build & Publish Loom** workflow, with an optional exact `loom_version`.
+The standalone Loom image is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom`. It runs the official [Loom runtime](https://rocm.github.io/hrx-system/loom/) with Inkling 2 Mini Q4 XL/DSpark and Qwen4-35B-A3B Q4_K_M/MTP on gfx1151. It provides the native chat API and dashboard. The `poll-loom` workflow checks PyPI every four hours and rebuilds for a new `hrx-loom` release; recipe changes also trigger builds. Each build pins its release version and publishes rolling and timestamped image tags. Manual builds use the **Build & Publish Loom** workflow, with an optional exact `loom_version`.
 
 Use AI Toolbox Cockpit's **Loom** backend to download the pinned model package and bind its target/drafter weights. The image also provides `loom-server --package /models/Inkling-2-Mini-Loom-53127fe1/package/model.json --context 1048576 --speculation dspark`. Mount your models directory at `/models`, pass `/dev/dri` and `/dev/kfd`, and publish port8000 to localhost. Use `--speculation disabled` for ordinary decoding; `--draft-tokens` overrides the package's draft depth. Context accepts any positive integer; the engine determines capacity. This profile covers text input. The separate `hrx-staging` image runs HRX-enabled llama.cpp.
+
+For **Qwen4-35B-A3B**, select the pinned Qwen4 package in Cockpit. It includes the Q5_0 Engram table, MTP weights and BF16 image encoder. The native chat API accepts text and images. Its launcher options are `--model-name Qwen4-35B-A3B --preset chat --context 131072 --speculation mtp --draft-tokens 3 --rows 4 --pool-backing fixed --active-completion`; use `--speculation disabled` for ordinary decoding.
 
 These use nightly or custom backend stacks. Their rebuild policy is noted below.
 
