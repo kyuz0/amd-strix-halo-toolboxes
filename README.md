@@ -111,7 +111,7 @@ podman run --rm -it --network host \
   radiance --config /server.yaml
 ```
 
-The API listens at `http://127.0.0.1:18949/v1`. Set `num-speculative-tokens: 0` for target-only generation. The [publication workflow](.github/workflows/build-radiance.yml) accepts the latest stable release or an exact source commit and publishes both an immutable tag and the rolling channel.
+The API listens at `http://127.0.0.1:18949/v1`. Set `num-speculative-tokens: 0` to disable speculative decoding. The [publication workflow](.github/workflows/build-radiance.yml) accepts the latest stable release or an exact source commit and publishes both an immutable tag and the rolling channel.
 
 ### Maya ROCm 10.0 toolbox
 
