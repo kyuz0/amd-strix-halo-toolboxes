@@ -36,6 +36,8 @@ for relative in ('LICENSE', 'LICENSES', 'packaging/THIRD-PARTY.md'):
 shutil.copy2(work / 'trellis/LICENSE', licenses / 'trellis-LICENSE')
 receipt = {'engine_commit': '87699d4c080f4fd14135fc288a9c8705bf990c28', 'trellis_commit': 'a34516bf91b9c66166bf6d3678d10fc68d6c122c', 'build_base': os.environ.get('STRIX_BUILD_BASE', 'sdk-image:4621798ccd12f67dba9192fec5033b3a2fe9fb60f777da21445de7f6674253bc'), 'binaries': manifest, 'compiler_flags': '-include format; Release gfx1151; serving defaults resolved at launch', 'qualification': 'Native build only; runtime/GPU/model qualification separate'}
 receipt['source_patch_sha256'] = hashlib.sha256((work/'ignore-eos.patch').read_bytes()).hexdigest()
+receipt['qwen_source_patch_sha256'] = hashlib.sha256((work/'qwen-http-ignore-eos.patch').read_bytes()).hexdigest()
+shutil.copy2(work/'api-test-results.xml', support/'api-test-results.xml')
 (support / 'build-provenance.json').write_text(json.dumps(receipt, indent=2) + '\n')
 shutil.copy2(work / 'build/share/strix/build-info.json', support / 'build-info.json')
 receipt['qwen_a8_runtime'] = next(line.split('=',1)[1] for line in (work/'build/CMakeCache.txt').read_text().splitlines() if line.startswith('STRIX_ENABLE_EXPERIMENTAL_Q4K_A8_RUNTIME:BOOL='))
