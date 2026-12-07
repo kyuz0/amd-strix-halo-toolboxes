@@ -52,9 +52,9 @@ Select **Qwen3.8 Flash Next** in Models, then **Download / Repair**. The target 
 
 Use **Prepare GGUF / MTP** with the installed toolbox and a persistent **State directory**. Preparation merges the four source shards into the 111334654400 B canonical file and creates the startup seed/bundle. Existing canonical files are reused. Source shards are retained, so a fresh merge needs room for the canonical output as well as the downloads.
 
-Select that model in Server Mode and use the same **State directory**. HTTP serving uses the source FAST profile and calibrated distillG MTP. Seven is the candidate draft depth; accepted tokens vary by request. Leave **Concurrent requests** and **UMA budget** blank for native admission. Startup creates or reuses its context-specific calibration cache before opening the API.
+Select that model in Server Mode and use the same **State directory**. HTTP serving uses `strix serve --model qwen3.8-flash-next --profile fast` and calibrated distillG MTP. This documented launcher executes the native Qwen server. Seven is the candidate draft depth; accepted tokens vary by request. Leave **Concurrent requests** and **UMA budget** blank for native admission. Startup creates or reuses its context-specific calibration cache before opening the API.
 
-Qwen's published native context is 262144; the upstream HTTP fidelity qualification is 8192. The 1M YaRN extension is CLI-only. Prefix caching can legitimately remain disabled when the automatic serving configuration does not meet the documented reuse contract. Image input is unavailable on this HTTP path.
+Qwen's published native context is 262144; the upstream HTTP fidelity qualification is 8192. The 1M YaRN extension is CLI-only. At the default 262144-token context, automatic prefix caching is off: follow-up requests reprocess their earlier history. The native capabilities endpoint reports the effective cache policy. Image input is unavailable on this HTTP path.
 
 ## Fixed-output HTTP compatibility
 
