@@ -36,13 +36,13 @@ jobs:
         run: |
           set -euo pipefail
           IMAGE=docker.io/kyuz0/amd-strix-halo-toolboxes
-          TAG="rocm-10.1-strix-engine-lab_87699d4_ae578f2_e3ac11e_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          TAG="rocm-10.1-strix-engine-lab_87699d4_ae578f2_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           docker build --progress=plain --build-arg BUILD_JOBS=2 --build-arg "TOOLBOX_COMMIT=$GITHUB_SHA" \
             -f Dockerfile.rocm-10.1-strix-engine-lab -t strix-engine-lab-candidate .
           docker run --rm --network=none strix-engine-lab-candidate strix --version | tee strix-version.json
           docker run --rm --network=none strix-engine-lab-candidate \
             cat /usr/local/share/strix/support/build-provenance.json | tee strix-provenance.json
-          jq -e '.engine_commit == "87699d4c080f4fd14135fc288a9c8705bf990c28" and .source_patch_sha256 == "ae578f2a10baa37374a4f46ef7a721b271ab0f29604d158975172d067ab3fb15" and .qwen_source_patch_sha256 == "e3ac11e8a294f10885becd3d9be4c4c5ec138289876981a6343cfb808aef18db"' strix-provenance.json
+          jq -e '.engine_commit == "87699d4c080f4fd14135fc288a9c8705bf990c28" and .source_patch_sha256 == "ae578f2a10baa37374a4f46ef7a721b271ab0f29604d158975172d067ab3fb15"' strix-provenance.json
           docker run --rm --network=none strix-engine-lab-candidate strix models list --json > strix-models.json
           docker run --rm --network=none strix-engine-lab-candidate llama-gguf-split --version
           docker tag strix-engine-lab-candidate "$IMAGE:$TAG"

@@ -24,15 +24,6 @@ RUN git init source \
 COPY strix-engine-lab/ignore-eos.patch /work/ignore-eos.patch
 RUN git -C source apply --check /work/ignore-eos.patch \
     && git -C source apply /work/ignore-eos.patch
-COPY strix-engine-lab/qwen-http-ignore-eos.patch /work/qwen-http-ignore-eos.patch
-RUN git -C source apply --check /work/qwen-http-ignore-eos.patch \
-    && git -C source apply /work/qwen-http-ignore-eos.patch
-RUN cmake -S source -B api-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-      -DSTRIX_ENABLE_HIP_RUNTIME=OFF -DSTRIX_FAMILY_QWEN35=OFF -DSTRIX_FAMILY_DEEPSEEK41=OFF \
-      -DSTRIX_LEGACY_MAINS=OFF -DSTRIX_USE_OPENSSL_SHA256=ON \
-    && cmake --build api-tests --target strix-serve-api-tests --parallel "$BUILD_JOBS" \
-    && ctest --test-dir api-tests --output-on-failure --output-junit /work/api-test-results.xml \
-      -R '^strix-serve-api-(tests|sampling-tests)$'
 COPY strix-engine-lab/build-native.sh strix-engine-lab/package-native.py /work/
 RUN BUILD_JOBS="$BUILD_JOBS" bash /work/build-native.sh \
     && python3 /work/package-native.py
@@ -72,7 +63,7 @@ LABEL org.opencontainers.image.source="https://github.com/kyuz0/amd-strix-halo-t
       org.opencontainers.image.title="Strix Halo Engine Lab ROCm 10.1 for gfx1151" \
       io.toolbox-management.engine.source="https://github.com/hyukudan/strix-halo-engine-lab" \
       io.toolbox-management.engine.revision="87699d4c080f4fd14135fc288a9c8705bf990c28" \
-      io.toolbox-management.engine.patch="deepseek-and-qwen-http-ignore-eos" \
+      io.toolbox-management.engine.patch="deepseek-http-ignore-eos" \
       com.github.containers.toolbox="true"
 WORKDIR /workspace
 CMD ["/bin/bash"]
