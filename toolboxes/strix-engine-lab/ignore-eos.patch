@@ -1,0 +1,251 @@
+diff --git a/apps/deepseek41_serve_main.cpp b/apps/deepseek41_serve_main.cpp
+index ca07e76d5..46bc2c010 100644
+--- a/apps/deepseek41_serve_main.cpp
++++ b/apps/deepseek41_serve_main.cpp
+@@ -2406,6 +2406,7 @@ void lead(const Args& initial, BatchForward& fwd, strix::dist::Communicator& com
+             out.set("profile", serve::parse_json(profile));
+     };
+     config.stop_tokens = {tokenizer->eos_token()};
++    config.completion_ignore_eos = true;
+     config.chat_renderer = [](const serve::ChatTemplateInput& in) { return serve::render_deepseek_v41_chat(in); };
+     config.output_parser = [](const std::string& t, bool thinking, const serve::Json& tools) { return serve::parse_deepseek_v41_output(t, thinking, tools); };
+     config.tool_call_marker = serve::deepseek_v41_tool_marker;
+@@ -4617,6 +4618,7 @@ void serve_cohort(Args a, BatchForward& fwd, strix::dist::Communicator& comm, Wa
+     config.engine_description = "deepseek41 engine group (2 ranks, EP experts" + std::string(a.tp ? " + TP attention" : "") + "), " +
+                                 std::to_string(a.slots) + " slots, shared multi-request decoder, greedy or seeded sampling";
+     config.stop_tokens = {tokenizer->eos_token()};
++    config.completion_ignore_eos = true;
+     config.chat_renderer = [](const serve::ChatTemplateInput& in) { return serve::render_deepseek_v41_chat(in); };
+     config.output_parser = [](const std::string& t, bool thinking, const serve::Json& tools) { return serve::parse_deepseek_v41_output(t, thinking, tools); };
+     config.tool_call_marker = serve::deepseek_v41_tool_marker;
+diff --git a/docs/engine/serving/serving.md b/docs/engine/serving/serving.md
+index 1b878204e..a1856b7c1 100644
+--- a/docs/engine/serving/serving.md
++++ b/docs/engine/serving/serving.md
+@@ -874,6 +874,8 @@ window stream shared by all slots. The calibration replay runs once.
+ 
+ `/health`, `/metrics` and `/api/status` do not require the API key.
+ 
++DeepSeek pair raw completions accept the boolean `ignore_eos`. It defaults to `false`; `true` continues generation through EOS until `max_tokens`, an explicit stop string or cancellation. EOS remains counted in usage and returned token IDs, while its marker is omitted from visible text. `GET /v1/capabilities` advertises `completion_ignore_eos: true` when this control is available.
++
+ ### Chat requests
+ 
+ - `messages` with roles `system`, `developer`, `user`, `assistant` and `tool`; string content or text
+diff --git a/include/strix/serve/api.hpp b/include/strix/serve/api.hpp
+index fb9f96df9..dab1d1097 100644
+--- a/include/strix/serve/api.hpp
++++ b/include/strix/serve/api.hpp
+@@ -228,6 +228,7 @@ struct ApiConfig {
+     // queue_ms} (the plain per-request wall split of the generation queue) to the chat / completion replies that
+     // otherwise carry no timing block. Ignored when timed_completion_envelope already adds its own `timings`.
+     bool request_timings = false;
++    bool completion_ignore_eos = false; // opt-in raw-completions request control; natural EOS remains the default
+     bool exact_max_tokens = false; // exact integer spelling; clamp to full context
+     bool minimal_metadata = false;
+     std::optional<std::uint64_t> status_slots = {}; // capacity metadata without queue response headers
+diff --git a/src/serve/api.cpp b/src/serve/api.cpp
+index b984f0c74..70dcb2380 100644
+--- a/src/serve/api.cpp
++++ b/src/serve/api.cpp
+@@ -685,6 +685,7 @@ struct ApiService::Impl {
+         Json endpoints = Json::object();
+         for (const char* name : {"chat", "completions", "messages"}) endpoints.set(name, Json(true));
+         endpoints.set("responses", Json(config.responses)); out.set("endpoints", std::move(endpoints));
++        if (config.completion_ignore_eos) out.set("completion_ignore_eos", Json(true));
+         Json sampling = Json::object();
+         sampling.set("policy", Json(config.sampling_policy));
+         sampling.set("greedy", Json(true)); sampling.set("sample", Json(engine_samples));
+@@ -1436,7 +1437,7 @@ struct ApiService::Impl {
+         const std::function<bool(const std::string&)>& on_text, const std::function<bool()>& client_alive,
+         const std::function<bool()>& idle = {}, std::shared_ptr<const ConstraintSpec> spec = {},
+         const std::function<bool(const std::vector<ChatSplitter::Delta>&)>& on_delta = {},
+-        const std::function<void(const Json&, bool)>& on_score = {}) {
++        const std::function<void(const Json&, bool)>& on_score = {}, bool ignore_eos = false) {
+         Outcome out;
+         out.constraint = spec;
+         out.family = ticket->output();
+@@ -1521,7 +1522,7 @@ struct ApiService::Impl {
+                     continue;
+                 }
+                 if (spec && reasoning && spec->end_thinking_id == id) reasoning = false;
+-                if (is_stop_token(id)) { stopped = true; break; }
++                if (is_stop_token(id)) { if (ignore_eos) continue; stopped = true; break; }
+                 const auto text = filter.push(utf8.push(tokenizer->token_bytes(id)));
+                 if (!text.empty()) {
+                     out.text += text;
+@@ -1569,7 +1570,7 @@ struct ApiService::Impl {
+ 
+     std::shared_ptr<GenerationTicket> submit(std::vector<std::uint32_t> prompt, std::uint32_t max_tokens, const ResolvedSampling& sampling,
+         const Json& body, std::uint32_t stable_prefix = 0, std::shared_ptr<const ConstraintSpec> spec = {},
+-        std::shared_ptr<GenerationContext> context = {}, std::vector<std::uint32_t> message_starts = {}) {
++        std::shared_ptr<GenerationContext> context = {}, std::vector<std::uint32_t> message_starts = {}, bool ignore_eos = false) {
+         if (sampling.requested_sample && !engine_samples && config.sampling_policy == "reject")
+             throw ApiError(400, "invalid_request_error", "sampling is refused on this server (sampling policy reject): send temperature 0 and no top_k, top_p or min_p", "temperature");
+         (void)bool_or(body, "return_token_ids", false); // reject malformed presentation before admission
+@@ -1603,7 +1604,7 @@ struct ApiService::Impl {
+         job.prefix_intermediate_limit = config.prefix_intermediate_limit;
+         job.message_starts = std::move(message_starts);
+         job.max_tokens = max_tokens;
+-        job.stop_tokens = config.stop_tokens;
++        if (!ignore_eos) job.stop_tokens = config.stop_tokens;
+         job.sampling = sampling;
+         if (config.session_error_envelope && config.sessions_enabled) {
+             if (const auto* session = body.find("session")) {
+@@ -2451,6 +2452,14 @@ struct ApiService::Impl {
+ 
+     // ---- completions ----
+     void completions(const HttpRequest&, HttpResponseWriter& response, const Json& body) {
++        bool ignore_eos = false;
++        if (config.completion_ignore_eos) {
++            if (const auto* value = body.find("ignore_eos")) {
++                if (!value->is_bool())
++                    throw ApiError(400, "invalid_request_error", "ignore_eos must be a boolean", "ignore_eos");
++                ignore_eos = value->as_bool();
++            }
++        }
+         const auto* prompt_value = body.find("prompt");
+         if (!prompt_value) throw ApiError(400, "invalid_request_error", "prompt is required", "prompt");
+         // One candidate and no insertion; numeric logprobs requests scores, including zero.
+@@ -2481,10 +2490,15 @@ struct ApiService::Impl {
+         const auto interval = keepalive_seconds(body);
+         const auto progress_interval = progress_seconds(body);
+         const auto limit = max_tokens(body, prompt.size());
+-        const auto spec = selection_policy(body, {}, prompt, sampling_params, true);
++        auto spec = selection_policy(body, {}, prompt, sampling_params, true);
++        if (ignore_eos && spec) {
++            auto effective = std::make_shared<ConstraintSpec>(*spec);
++            effective->eos_ids.clear();
++            spec = std::move(effective);
++        }
+         Json pending_scores = Json::array(); std::uint64_t text_offset = 0;
+         const auto initial_receipt = config.stream_receipts || spec ? receipt(nullptr, note, body, limit, sampling_params, spec) : Json();
+-        auto ticket = submit(prompt, limit, sampling_params, body, 0, spec);
++        auto ticket = submit(prompt, limit, sampling_params, body, 0, spec, {}, {}, ignore_eos);
+         queue_headers(response, *ticket);
+         const auto id = config.timed_completion_envelope ? completion_id("cmpl-") : random_id("cmpl-");
+         const auto created = unix_now();
+@@ -2507,7 +2521,7 @@ struct ApiService::Impl {
+             return out;
+         };
+         if (!stream) {
+-            auto outcome = drive(ticket, stops, {}, [&] { return !response.client_gone(); }, {}, spec);
++            auto outcome = drive(ticket, stops, {}, [&] { return !response.client_gone(); }, {}, spec, {}, {}, ignore_eos);
+             if (!outcome.error.empty()) execution_error(outcome, body);
+             const auto reply = chunk(outcome.text, Json(outcome.finish == "cancelled" ? "stop" : outcome.finish), true, &outcome).dump();
+             finish_entry(entry, outcome);
+@@ -2520,7 +2534,7 @@ struct ApiService::Impl {
+         // with receipts: an empty first chunk carries the policy right after the headers (keepalive comments follow it)
+         if (config.stream_receipts || spec) writer.write("data: " + chunk("", Json(), false, nullptr).dump() + "\n\n");
+         auto outcome = drive(ticket, stops, [&](const std::string& text) {
+-            return writer.write("data: " + chunk(text, Json(), false, nullptr).dump() + "\n\n"); }, [&] { return !response.client_gone(); }, [&] { return writer.idle(*ticket); }, spec, {}, [&](const Json& score, bool) { pending_scores.push(score); });
++            return writer.write("data: " + chunk(text, Json(), false, nullptr).dump() + "\n\n"); }, [&] { return !response.client_gone(); }, [&] { return writer.idle(*ticket); }, spec, {}, [&](const Json& score, bool) { pending_scores.push(score); }, ignore_eos);
+         if (!config.timed_completion_envelope && named_session(body) && !outcome.error.empty()) {
+             auto error = stream_error(outcome);
+             if (config.stream_receipts || spec) error.set("strix", receipt(&outcome, note, body, limit, sampling_params, spec));
+diff --git a/tests/serve_api_tests.cpp b/tests/serve_api_tests.cpp
+index 7d9502021..5d542f5be 100644
+--- a/tests/serve_api_tests.cpp
++++ b/tests/serve_api_tests.cpp
+@@ -153,6 +153,7 @@ public:
+         if (prompt.find("IMITATE") != std::string::npos)  // a history with an earlier call: the model repeats it
+             script = "Need weather.\n</think>\n\nChecking.\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n"
+                      "</function>\n</tool_call><|im_end|>";
++        if (prompt.find("EOS_FIXTURE") != std::string::npos) script = "A<|im_end|>BCDEFGHI";
+         const auto ids = tokenizer_->encode(script, true);
+         GenerationStats stats;
+         stats.prompt_tokens = job.prompt.size();
+@@ -203,7 +204,10 @@ private:
+         auto selection = std::make_shared<ConstraintSelection>(job.constraint, trie_, tokenizer_);
+         ConstraintRowSelection row(selection); GenerationStats stats; stats.prompt_tokens = job.prompt.size();
+         std::vector<float> logits(tokenizer_->vocab_size(), -100); logits['a'] = logits['b'] = 2; logits['c'] = -1;
++        const bool eos_fixture = tokenizer_->decode(job.prompt).find("EOS_FIXTURE") != std::string::npos;
++        const auto eos_ids = tokenizer_->encode("A<|im_end|>BCDEFGHI", true);
+         while (stats.generated_tokens < job.max_tokens) {
++            if (eos_fixture) { std::fill(logits.begin(), logits.end(), -100); logits[eos_ids.at(stats.generated_tokens)] = 2; }
+             row.prepare(); const auto id = row.select(logits); row.commit(); ++stats.generated_tokens;
+             if (!job.on_tokens(std::span<const std::uint32_t>(&id, 1))) { stats.finish = "cancelled"; break; }
+         }
+@@ -1251,6 +1255,83 @@ void test_sampled_api(const std::shared_ptr<const BpeTokenizer>& tokenizer) {
+         const auto& error = at(doc, "error");
+         return at(error, "param").as_string() == field && at(error, "message").as_string().find(message) != std::string::npos;
+     };
++    {   // A request can continue through EOS without exposing its control marker.
++        auto eos_config = config;
++        eos_config.completion_ignore_eos = true;
++        eos_config.stream_receipts = true;
++        ApiService eos_api(eos_config, tokenizer, queue, engine.context_tokens(), true);
++        const auto caps = parse_json(call(eos_api, "GET", "/v1/capabilities").body);
++        check(at(caps, "completion_ignore_eos").as_bool(), "raw ignore_eos capability advertised");
++        for (const bool stream : {false, true}) for (const int policy : {-1, 0, 1}) {
++            auto body = parse_json(R"({"prompt":"EOS_FIXTURE","max_tokens":6,"return_token_ids":true})");
++            body.set("stream", Json(stream));
++            if (policy >= 0) body.set("ignore_eos", Json(policy == 1));
++            const auto reply = post("/v1/completions", body, eos_api);
++            check(reply.status == 200, "EOS completion accepted");
++            const auto events = stream ? sse_data(reply.body) : std::vector<Json>{parse_json(reply.body)};
++            std::string text, finish; Json usage, ids;
++            for (const auto& event : events) {
++                if (const auto* choices = event.find("choices"); choices && choices->size()) {
++                    const auto& choice = choices->as_array().front();
++                    text += at(choice, "text").as_string();
++                    if (!at(choice, "finish_reason").is_null()) finish = at(choice, "finish_reason").as_string();
++                }
++                if (const auto* value = event.find("usage")) usage = *value;
++                if (const auto* value = event.find("strix"); value && value->find("token_ids")) ids = at(*value, "token_ids");
++            }
++            check(text == (policy == 1 ? "ABCDE" : "A"), "EOS visibility and post-EOS suffix");
++            check(at(usage, "completion_tokens").as_int() == (policy == 1 ? 6 : 2), "EOS counted in completion usage");
++            check(ids.size() == (policy == 1 ? 6U : 2U) && ids.as_array()[1].as_int() == tokenizer->find("<|im_end|>"), "EOS retained in returned IDs");
++            check(finish == (policy == 1 ? "length" : "stop"), "EOS preserves natural or budget finish");
++        }
++        for (const bool stream : {false, true}) {
++            auto body = parse_json(R"({"prompt":"EOS_FIXTURE","max_tokens":6,"ignore_eos":true,"stop":["D"]})");
++            body.set("stream", Json(stream));
++            const auto reply = post("/v1/completions", body, eos_api);
++            const auto events = stream ? sse_data(reply.body) : std::vector<Json>{parse_json(reply.body)};
++            std::string text, finish;
++            for (const auto& event : events) {
++                const auto& choice = first_choice(event); text += at(choice, "text").as_string();
++                if (!at(choice, "finish_reason").is_null()) finish = at(choice, "finish_reason").as_string();
++            }
++            check(text == "ABC" && finish == "stop", "explicit text stop still applies after ignored EOS");
++        }
++        const auto calls_before = engine.calls.load();
++        for (const char* value : {"null", "1", "\"true\"", "[]"}) {
++            const auto body = parse_json(std::string(R"({"prompt":"EOS_FIXTURE","max_tokens":6,"ignore_eos":)") + value + "}");
++            check(error_is(post("/v1/completions", body, eos_api), "ignore_eos", "boolean"), "ignore_eos requires strict boolean before admission");
++        }
++        auto body = parse_json(R"({"prompt":"EOS_FIXTURE","max_tokens":6,"ignore_eos":true})");
++        check(engine.calls.load() == calls_before, "invalid EOS controls never reach generation");
++        const auto untouched = parse_json(post("/v1/completions", body, enabled).body);
++        check(at(at(untouched, "usage"), "completion_tokens").as_int() == 2, "unadopted engine keeps natural EOS and ignores unknown extension");
++        body.set("messages", parse_json(R"([{"role":"user","content":"Hi"}])"));
++        check(post("/v1/chat/completions", body, eos_api).status == 200, "chat preserves upstream handling of unknown extension");
++        body = parse_json(R"({"prompt":"EOS_FIXTURE","max_tokens":1,"ignore_eos":true})");
++        const auto limited = parse_json(post("/v1/completions", body, eos_api).body);
++        check(at(at(limited, "usage"), "completion_tokens").as_int() == 1 && at(first_choice(limited), "text").as_string() == "A", "ignore_eos respects small explicit output budget");
++        body.set("max_tokens", Json(0));
++        check(post("/v1/completions", body, eos_api).status == 400, "zero budget retains existing rejection");
++        for (const bool stream : {false, true}) {
++            body = parse_json(R"({"prompt":"EOS_FIXTURE","max_tokens":6,"ignore_eos":true,"logprobs":1,"temperature":0})");
++            body.set("stream", Json(stream));
++            const auto reply = post("/v1/completions", body, eos_api);
++            check(reply.status == 200, "scored EOS continuation accepted");
++            const auto events = stream ? sse_data(reply.body) : std::vector<Json>{parse_json(reply.body)};
++            std::string text, scored_text; std::size_t score_count = 0;
++            for (const auto& event : events) {
++                const auto& choice = first_choice(event); text += at(choice, "text").as_string();
++                const auto& scores = at(choice, "logprobs");
++                const auto& tokens = at(scores, "tokens").as_array();
++                const auto& offsets = at(scores, "text_offset").as_array();
++                for (std::size_t i = 0; i < tokens.size(); ++i) {
++                    check(offsets[i].as_int() == static_cast<std::int64_t>(score_count), "score offset follows visible suffix after EOS");
++                    scored_text += tokens[i].as_string(); ++score_count;
++                }
++            }
++            check(text == "ABCDE" && scored_text == "ABCDE" && score_count == 5, "scores stay aligned with visible tokens after interior EOS");
++        }
++    }
+     {   // request_timings: the plain per-request split under `timings`, absent without the option.
+         auto timed_config = config;
+         timed_config.request_timings = true;

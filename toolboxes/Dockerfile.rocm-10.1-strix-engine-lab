@@ -1,0 +1,69 @@
+ARG FEDORA_BASE=registry.fedoraproject.org/fedora@sha256:3fcae46546ac42b44e7af262329b033ce1dc800a5d2583e5025cb43531dba55d
+FROM ${FEDORA_BASE} AS builder
+ARG FEDORA_BASE
+ARG BUILD_JOBS=2
+RUN printf '%s\n' '[amdrocm-stable]' 'name=ROCm 10.1 core' 'baseurl=https://stable.repo.amd.com/rocm/core/packages/rhel10/x86_64' 'enabled=1' 'priority=50' 'gpgcheck=1' 'gpgkey=https://stable.repo.amd.com/rocm/gpg/packages.gpg' > /etc/yum.repos.d/rocm.repo
+RUN dnf -y --nodocs --setopt=install_weak_deps=False install \
+      gcc gcc-c++ cmake ninja-build pkgconf-pkg-config git-core ca-certificates \
+      openssl-devel libcurl-devel libdrm-devel numactl-devel python3 binutils file \
+      amdrocm-core-devel10.1-gfx1151-10.1.0-3 \
+    && dnf clean all
+ENV ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
+    PATH=/opt/rocm/core-10.1/bin:/opt/rocm/core-10.1/lib/llvm/bin:$PATH \
+    LD_LIBRARY_PATH=/opt/rocm/core-10.1/lib/rocm_sysdeps/lib:/opt/rocm/core-10.1/lib \
+    STRIX_BUILD_BASE=${FEDORA_BASE}
+WORKDIR /work
+RUN git init source \
+    && git -C source fetch --depth 1 https://github.com/hyukudan/strix-halo-engine-lab.git 87699d4c080f4fd14135fc288a9c8705bf990c28 \
+    && git -C source checkout --detach FETCH_HEAD \
+    && test "$(git -C source rev-parse HEAD)" = 87699d4c080f4fd14135fc288a9c8705bf990c28 \
+    && git init trellis \
+    && git -C trellis fetch --depth 1 https://github.com/hyukudan/strix-trellis.git a34516bf91b9c66166bf6d3678d10fc68d6c122c \
+    && git -C trellis checkout --detach FETCH_HEAD \
+    && test "$(git -C trellis rev-parse HEAD)" = a34516bf91b9c66166bf6d3678d10fc68d6c122c
+COPY strix-engine-lab/ignore-eos.patch /work/ignore-eos.patch
+RUN git -C source apply --check /work/ignore-eos.patch \
+    && git -C source apply /work/ignore-eos.patch
+COPY strix-engine-lab/build-native.sh strix-engine-lab/package-native.py /work/
+RUN BUILD_JOBS="$BUILD_JOBS" bash /work/build-native.sh \
+    && python3 /work/package-native.py
+# Canonical GGUF preparation utility; no llama.cpp inference binaries are installed.
+RUN git init gguf-tools \
+    && git -C gguf-tools fetch --depth 1 https://github.com/ggml-org/llama.cpp.git 6c7a87f7e5e5cd75b8a641c3471f2dee84a6ed17 \
+    && git -C gguf-tools checkout --detach FETCH_HEAD \
+    && cmake -S gguf-tools -B gguf-tools-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_COMMIT=6c7a87f7e5e5cd75b8a641c3471f2dee84a6ed17 -DLLAMA_BUILD_NUMBER=0 \
+      -DGGML_NATIVE=OFF -DGGML_HIP=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF \
+      -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=OFF \
+    && cmake --build gguf-tools-build --target llama-gguf-split --parallel "$BUILD_JOBS" \
+    && cp gguf-tools-build/bin/llama-gguf-split runtime-stage/usr/local/bin/ \
+    && cp gguf-tools/LICENSE runtime-stage/usr/local/share/licenses/strix-engine-lab/llama-gguf-split-LICENSE \
+    && printf '%s\n' 6c7a87f7e5e5cd75b8a641c3471f2dee84a6ed17 > runtime-stage/usr/local/share/strix/support/gguf-tool-revision
+
+FROM ${FEDORA_BASE}
+ARG TOOLBOX_COMMIT
+RUN printf '%s\n' '[amdrocm-stable]' 'name=ROCm 10.1 core' 'baseurl=https://stable.repo.amd.com/rocm/core/packages/rhel10/x86_64' 'enabled=1' 'priority=50' 'gpgcheck=1' 'gpgkey=https://stable.repo.amd.com/rocm/gpg/packages.gpg' > /etc/yum.repos.d/rocm.repo
+RUN dnf -y --nodocs --setopt=install_weak_deps=False install \
+      bash ca-certificates libatomic libstdc++ libgcc libgomp openssl-libs libcurl libdrm numactl-libs \
+      python3 procps-ng util-linux-core file curl-minimal sudo rsync shadow-utils \
+      amdrocm-core10.1-gfx1151-10.1.0-3 \
+    && dnf clean all
+ENV ROCM_PATH=/opt/rocm/core-10.1 HIP_PATH=/opt/rocm/core-10.1 \
+    PATH=/usr/local/bin:/opt/rocm/core-10.1/bin:$PATH \
+    LD_LIBRARY_PATH=/opt/rocm/core-10.1/lib/rocm_sysdeps/lib:/opt/rocm/core-10.1/lib
+COPY --from=builder /work/runtime-stage/usr/local/ /usr/local/
+RUN printf '%s\n' /opt/rocm/core-10.1/lib /opt/rocm/core-10.1/lib/rocm_sysdeps/lib > /etc/ld.so.conf.d/rocm.conf \
+    && ldconfig \
+    && rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /usr/local/share/strix/support/runtime-packages.txt \
+    && cd /tmp && strix --version && strix --help && strix models list --json \
+    && llama-gguf-split --version && llama-gguf-split --help \
+    && bash /usr/local/share/strix/support/smoke.sh --prefix /usr/local
+LABEL org.opencontainers.image.source="https://github.com/kyuz0/amd-strix-halo-toolboxes" \
+      org.opencontainers.image.revision="${TOOLBOX_COMMIT}" \
+      org.opencontainers.image.title="Strix Halo Engine Lab ROCm 10.1 for gfx1151" \
+      io.toolbox-management.engine.source="https://github.com/hyukudan/strix-halo-engine-lab" \
+      io.toolbox-management.engine.revision="87699d4c080f4fd14135fc288a9c8705bf990c28" \
+      io.toolbox-management.engine.patch="deepseek-http-ignore-eos" \
+      com.github.containers.toolbox="true"
+WORKDIR /workspace
+CMD ["/bin/bash"]
