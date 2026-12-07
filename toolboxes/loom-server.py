@@ -39,6 +39,7 @@ def main():
     parser.add_argument("--preset")
     parser.add_argument("--active-completion", action="store_true")
     parser.add_argument("--rows", type=int, default=1)
+    parser.add_argument("--memory-bytes", type=int)
     parser.add_argument("--pool-backing", choices=["elastic", "fixed"], default="elastic")
     args = parser.parse_args()
     if args.version:
@@ -47,6 +48,8 @@ def main():
         parser.error("--package must name a local Loom model.json file")
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
+    if args.memory_bytes is not None and args.memory_bytes < 1:
+        parser.error("memory bytes must be a positive integer")
     try:
         data = deployment(args.package.resolve(), args.model_name, args.context,
                           args.speculation, args.draft_tokens, args.preset, args.rows)
@@ -58,7 +61,8 @@ def main():
     # the engine: this symlink points to the official loom-serve executable.
     binary = "/opt/loom/bin/llama-server-loom"
     device = "amdgpu://?completion_spin_ns=4294967295" if args.active_completion else "amdgpu://"
-    os.execv(binary, [binary, "--model=" + str(path), "--device=" + device,
+    memory = [] if args.memory_bytes is None else ["--memory_bytes=" + str(args.memory_bytes)]
+    os.execv(binary, [binary, *memory, "--model=" + str(path), "--device=" + device,
                      "--pool_backing=" + args.pool_backing,
                      "--parameter_mode=file", "--listen=0.0.0.0:" + str(args.port)])
 

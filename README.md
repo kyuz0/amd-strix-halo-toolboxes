@@ -68,7 +68,7 @@ The standalone Loom image is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0
 
 Use AI Toolbox Cockpit's **Loom** backend to download the pinned model package and bind its target/drafter weights. The image also provides `loom-server --package /models/Inkling-2-Mini-Loom-53127fe1/package/model.json --context 1048576 --speculation dspark`. Mount your models directory at `/models`, pass `/dev/dri` and `/dev/kfd`, and publish port8000 to localhost. Use `--speculation disabled` for ordinary decoding; `--draft-tokens` overrides the package's draft depth. Context accepts any positive integer; the engine determines capacity. This profile covers text input. The separate `hrx-staging` image runs HRX-enabled llama.cpp.
 
-For **Qwen4-35B-A3B**, select the pinned Qwen4 package in Cockpit. It includes the Q5_0 Engram table, MTP weights and BF16 image encoder. The native chat API accepts text and images. Its launcher options are `--model-name Qwen4-35B-A3B --preset chat --context 131072 --speculation mtp --draft-tokens 3 --rows 4 --pool-backing fixed --active-completion`; use `--speculation disabled` for ordinary decoding.
+For **Qwen4-35B-A3B**, select the pinned Qwen4 package in Cockpit. It includes the Q5_0 Engram table, MTP weights and BF16 image encoder. The native chat API accepts text and images. The current `188cdd6e` package uses Q8_0 MTP weights and a native 1M window. Its launcher options are `--model-name Qwen4-35B-A3B --preset chat --context 1048576 --speculation mtp --draft-tokens 2 --rows 4 --pool-backing elastic --active-completion --memory-bytes 83000000000`; use `--speculation disabled` for ordinary decoding.
 
 These use nightly or custom backend stacks. Their rebuild policy is noted below.
 
