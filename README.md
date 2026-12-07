@@ -18,9 +18,11 @@ The repository's [`refresh-toolboxes.sh`](refresh-toolboxes.sh) remains availabl
 
 For automatic Framework cooling and TuneD profile switching, see the [GPU workload watcher](systemd/gpu-workload-watch/README.md). It detects llama.cpp, DS4, hipfire, vLLM, and the Halogen Flash API server, including containerized processes.
 
-### Strix Halo Engine Lab candidate
+### Strix Halo Engine Lab
 
-The [native ROCm 10.1 image recipe](toolboxes/Dockerfile.rocm-10.1-strix-engine-lab) pins Strix Halo Engine Lab `87699d4`, its Trellis dependency and the DeepSeek HTTP `ignore_eos` patch. Its dedicated build publishes `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.1-strix-engine-lab-candidate`. It includes the DeepSeek and Qwen native server tools, model registry, MTP vocabulary and canonical GGUF merge utility. Candidate builds require hardware qualification before promotion into Cockpit's tested catalogue.
+[Pull and run the hardware-tested profiles](docs/STRIX_HALO_ENGINE_LAB.md) for DeepSeek V4.1 Flash 1017 with adaptive DSpark on a Gorgon USB4 pair and Qwen3.8 Flash Next with distillG MTP on one Gorgon. AI Toolbox Cockpit installs the published image and provides pinned model downloads, native preparation, context and speculative-decoding controls.
+
+The [ROCm 10.1 recipe](toolboxes/Dockerfile.rocm-10.1-strix-engine-lab) pins engine `87699d4`, Trellis `a34516bf` and the DeepSeek raw-HTTP fixed-output patch. The guide identifies the tested immutable image and exact model assets.
 
 ### ❤️ Support
 
