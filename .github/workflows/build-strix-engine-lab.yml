@@ -1,0 +1,65 @@
+name: Build Strix Halo Engine Lab candidate
+
+on:
+  push:
+    branches: [strix-engine-lab-public-toolbox]
+    paths:
+      - toolboxes/Dockerfile.rocm-10.1-strix-engine-lab
+      - toolboxes/strix-engine-lab/**
+      - .github/workflows/build-strix-engine-lab.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolbox-publish-strix-engine-lab-candidate
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free runner build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and publish candidate
+        working-directory: toolboxes
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE=docker.io/kyuz0/amd-strix-halo-toolboxes
+          TAG="rocm-10.1-strix-engine-lab_87699d4_ae578f2_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          docker build --progress=plain --build-arg BUILD_JOBS=2 --build-arg "TOOLBOX_COMMIT=$GITHUB_SHA" \
+            -f Dockerfile.rocm-10.1-strix-engine-lab -t strix-engine-lab-candidate .
+          docker run --rm --network=none strix-engine-lab-candidate strix --version | tee strix-version.json
+          docker run --rm --network=none strix-engine-lab-candidate \
+            cat /usr/local/share/strix/support/build-provenance.json | tee strix-provenance.json
+          jq -e '.engine_commit == "87699d4c080f4fd14135fc288a9c8705bf990c28" and .source_patch_sha256 == "ae578f2a10baa37374a4f46ef7a721b271ab0f29604d158975172d067ab3fb15"' strix-provenance.json
+          docker run --rm --network=none strix-engine-lab-candidate strix models list --json > strix-models.json
+          docker run --rm --network=none strix-engine-lab-candidate llama-gguf-split --version
+          docker tag strix-engine-lab-candidate "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG" 2>&1 | tee strix-push.log
+          docker tag strix-engine-lab-candidate "$IMAGE:rocm-10.1-strix-engine-lab-candidate"
+          docker push "$IMAGE:rocm-10.1-strix-engine-lab-candidate"
+          {
+            echo "Candidate: $IMAGE:$TAG"
+            echo 'Native entry points, installed registry, runtime linkage and GGUF preparation tool checked.'
+            echo 'GPU/model qualification is required before promotion.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: strix-engine-lab-provenance
+          path: |
+            toolboxes/strix-version.json
+            toolboxes/strix-provenance.json
+            toolboxes/strix-models.json
+            toolboxes/strix-push.log

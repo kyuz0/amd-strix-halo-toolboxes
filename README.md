@@ -18,6 +18,12 @@ The repository's [`refresh-toolboxes.sh`](refresh-toolboxes.sh) remains availabl
 
 For automatic Framework cooling and TuneD profile switching, see the [GPU workload watcher](systemd/gpu-workload-watch/README.md). It detects llama.cpp, DS4, hipfire, vLLM, and the Halogen Flash API server, including containerized processes.
 
+### Strix Halo Engine Lab
+
+[Pull and run the hardware-tested profiles](docs/STRIX_HALO_ENGINE_LAB.md) for DeepSeek V4.1 Flash 1017 with adaptive DSpark on a Gorgon USB4 pair and Qwen3.8 Flash Next with distillG MTP on one Gorgon. AI Toolbox Cockpit installs the published image and provides pinned model downloads, native preparation, context and speculative-decoding controls.
+
+The [ROCm 10.1 recipe](toolboxes/Dockerfile.rocm-10.1-strix-engine-lab) pins engine `87699d4`, Trellis `a34516bf` and the DeepSeek raw-HTTP fixed-output patch. The guide identifies the tested immutable image and exact model assets.
+
 ### ❤️ Support
 
 This is a hobby project maintained in my spare time. If you find these toolboxes and tutorials useful, you can **[buy me a coffee](https://buymeacoffee.com/dcapitella)** to support the work! ☕
@@ -29,6 +35,7 @@ This is a hobby project maintained in my spare time. If you find these toolboxes
 ## Table of Contents
 
 - [Supported Toolboxes](#supported-toolboxes)
+- [Radiance ROCm 10.1 toolbox](#radiance-rocm-101-toolbox)
 - [Temporary llama.cpp ROCm inference workaround](#temporary-llamacpp-rocm-inference-workaround)
 - [Manual container setup](#manual-container-setup)
 - [Legacy Benchmark Archive](#legacy-benchmark-archive)
@@ -57,10 +64,17 @@ These are stable, tested containers that are automatically rebuilt whenever the 
 
 ### Experimental / Custom Toolboxes
 
+The standalone Loom image is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom`. It runs the official [Loom runtime](https://rocm.github.io/hrx-system/loom/) with Inkling 2 Mini Q4 XL/DSpark and Qwen4-35B-A3B Q4_K_M/MTP on gfx1151. It provides the native chat API and dashboard. The `poll-loom` workflow checks PyPI every four hours and rebuilds for a new `hrx-loom` release; recipe changes also trigger builds. Each build pins its release version and publishes rolling and timestamped image tags. Manual builds use the **Build & Publish Loom** workflow, with an optional exact `loom_version`.
+
+Use AI Toolbox Cockpit's **Loom** backend to download the pinned model package and bind its target/drafter weights. The image also provides `loom-server --package /models/Inkling-2-Mini-Loom-53127fe1/package/model.json --context 1048576 --speculation dspark`. Mount your models directory at `/models`, pass `/dev/dri` and `/dev/kfd`, and publish port8000 to localhost. Use `--speculation disabled` for ordinary decoding; `--draft-tokens` overrides the package's draft depth. Context accepts any positive integer; the engine determines capacity. This profile covers text input. The separate `hrx-staging` image runs HRX-enabled llama.cpp.
+
+For **Qwen4-35B-A3B**, select the pinned Qwen4 package in Cockpit. It includes the Q5_0 Engram table, MTP weights and BF16 image encoder. The native chat API accepts text and images. The current `188cdd6e` package uses Q8_0 MTP weights and a native 1M window. Its launcher options are `--model-name Qwen4-35B-A3B --preset chat --context 1048576 --speculation mtp --draft-tokens 2 --rows 4 --pool-backing elastic --active-completion --memory-bytes 83000000000`; use `--speculation disabled` for ordinary decoding.
+
 These use nightly or custom backend stacks. Their rebuild policy is noted below.
 
 | Container Tag | Backend/Stack | Purpose / Notes |
 | :--- | :--- | :--- |
+| `radiance-rocm-10.1` | Radiance + ROCm 10.1 | Native Qwen4 IQ8R-RTN with bundled DFlash2 on 128 GB gfx1151; manual stable-release build. |
 | `rocm-10.0-maya` | Maya + ROCm 10.0 (Experimental) | GLM-5.3-Flash Maya-S24 with MTP and DeepSeek-V4.1-Flash-1017 Maya-S with DSpark on 128 GB Strix Halo. Tracks the latest stable Maya release, checked every four hours. |
 | `rocm-10.0-gufo` | Gufo + ROCm 10.0 (Experimental) | Builds [Gufo upstream main](https://github.com/gufo-org/gufo/tree/main), including the merged [benchmark API changes](https://github.com/gufo-org/gufo/pull/286) and [opt-in server progress logging](https://github.com/gufo-org/gufo/pull/289). The previous fork image was validated on Qwen3.8 Flash Next UD-Q4_K_XL with shared-Q8 MTP, DeepSeek V4 Flash 0731 mixed IQ2/Q2/Q8 with DSpark, and Qwen3.8 27B UD-Q4_K_XL. Automatically rebuilt when upstream main changes; checked every four hours. Manual builds use workflow argument `rocm-10.0-gufo`. |
 | `rocm-10.0-engramhalo` | ROCm 10.0 (Experimental) | ROCm 10.0 port of [`Aristo94/EngramHalo.cpp:strix-halo-qwen4exp`](https://github.com/Aristo94/EngramHalo.cpp/tree/strix-halo-qwen4exp), tuned for Qwen3.8-Flash-Next on Strix Halo with sparse QSA gather, SSD-backed engram loading, and a standalone MTP sidecar. The fork's published validation uses ROCm 7.14; this ROCm 10.0 image is experimental and manual-build only. Read the [required configuration and limitations](https://github.com/Aristo94/EngramHalo.cpp/blob/strix-halo-qwen4exp/docs/strix-halo/README.md) before use. |
@@ -73,6 +87,40 @@ These use nightly or custom backend stacks. Their rebuild policy is noted below.
 | `therock-nightly` | TheRock Nightly | Tracks the latest TheRock `gfx1151` nightly tarball from AMD's current `nightly.repo.amd.com` release stream using the [official release layout](https://github.com/ROCm/TheRock/blob/main/RELEASES.md). A dedicated poller auto-builds it when AMD publishes a new tarball. |
 | `hrx-staging` | HRX (Experimental) | Builds AMD's [HRX-enabled llama.cpp staging tree](https://github.com/ROCm/ggml-staging-automation) with its pinned `hrx-system`, `llama.cpp`, and TheRock revisions. The upstream build bundles the runtime libraries, so the image needs no separate ROCm installation. Intended here for Strix Halo (`gfx1151`) on Linux; model coverage is still evolving. Manual build only. See [local build and validation steps](docs/building.md#experimental-hrx-toolbox). |
 
+### Radiance ROCm 10.1 toolbox
+
+The [Radiance recipe](toolboxes/Dockerfile.radiance-rocm-10.1) builds the native engine for gfx1151. Radiance 2.6.0 was tested on 128 GB Strix Halo with [Qwen4-35B-A3B IQ8R-RTN](https://huggingface.co/StillDeadcode/qwen4-35b-a3b-iq8r-rtn/tree/7e3f4bfd8a54687af4be6066ee30508b51b7e84b), including a sampled response, active DFlash2 and 1,048,320 input plus 256 output tokens. The 58.2 GB `.rad` file contains the model, n-gram table and drafter; GGUF files are not accepted by this engine.
+
+Use one session and an 80 GiB GPU allocation for this model on 128 GB hosts. Save the following as `server.yaml`:
+
+```yaml
+server:
+  host: 127.0.0.1
+  port: 18949
+cards: [0]
+models:
+  Qwen4-35B-A3B:
+    model: /models/qwen4-35b-a3b-iq8r-df2.rad
+    max-model-len: 1048576
+    max-num-seqs: 1
+    gpu-memory-mib: 81920
+    kv-cache-dtype: bf16
+    num-speculative-tokens: 7
+    reasoning-effort: high
+```
+
+```sh
+podman run --rm -it --network host \
+  --device /dev/kfd --device /dev/dri --group-add keep-groups \
+  --security-opt label=disable --security-opt seccomp=unconfined \
+  -v /absolute/path/to/native-model-directory:/models:ro \
+  -v "$PWD/server.yaml":/server.yaml:ro \
+  docker.io/kyuz0/amd-strix-halo-toolboxes:radiance-rocm-10.1 \
+  radiance --config /server.yaml
+```
+
+The API listens at `http://127.0.0.1:18949/v1`. Set `num-speculative-tokens: 0` to disable speculative decoding. The [publication workflow](.github/workflows/build-radiance.yml) accepts the latest stable release or an exact source commit and publishes both an immutable tag and the rolling channel.
+
 ### Maya ROCm 10.0 toolbox
 
 The [Maya recipe](toolboxes/Dockerfile.rocm-10.0-maya) builds the native GLM and DeepSeek engines for gfx1151. The dedicated [release poller](.github/workflows/poll-maya.yml) follows the latest stable upstream release. Every build resolves and verifies an immutable source commit, checks CLI startup and dependencies, and publishes a timestamped image plus the experimental `rocm-10.0-maya` channel. `maya-version` prints the source and runtime provenance. CI startup checks do not replace GPU model qualification.
@@ -83,7 +131,7 @@ For manual use, `maya-prepare --help` and `maya-serve --help` describe the same 
 
 ### Gufo ROCm 10.0 toolbox
 
-[`toolboxes/Dockerfile.rocm-10.0-gufo`](toolboxes/Dockerfile.rocm-10.0-gufo) builds the standalone [Gufo](https://github.com/gufo-org/gufo) engine from upstream `main` against the gfx1151 ROCm 10.0 package set. The `poll-gufo` workflow checks upstream every four hours and rebuilds when its commit differs from the published image revision. Recipe and build-workflow changes also trigger a rebuild. Each build uses an exact upstream commit, records it in the image and binary, and checks version/help before publication. Manual builds select `rocm-10.0-gufo`; the optional `gufo_commit` input selects an exact upstream main commit. The Dockerfile defaults to reviewed upstream commit `b3facce1180e4bb44ac25c8f8a0fee348ae36da9` for local builds. The published experimental channel is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-gufo`.
+[`toolboxes/Dockerfile.rocm-10.0-gufo`](toolboxes/Dockerfile.rocm-10.0-gufo) builds the standalone [Gufo](https://github.com/gufo-org/gufo) engine from upstream `main` against the gfx1151 ROCm 10.0 package set. The `poll-gufo` workflow checks upstream every four hours and rebuilds when its commit differs from the published image revision. Recipe and build-workflow changes also trigger a rebuild. Each build uses an exact upstream commit, records it in the image and binary, and checks version/help before publication. Manual builds select `rocm-10.0-gufo`. Use the optional `gufo_commit` input to select an exact upstream main commit. The Dockerfile defaults to reviewed upstream commit `425e3513cfe62d99646f0222c471b24506223505` for local builds. The published experimental channel is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-gufo`.
 
 ```sh
 podman pull docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-gufo
@@ -99,7 +147,25 @@ podman run --rm -it --name gufo-server \
   --served-model-name Qwen3.8-Flash-Next-UD-Q4_K_XL
 ```
 
-Add `--log-progress` to show prefill, decode, speed, and speculative-acceptance progress in the server output. Point `--model` at the first shard; Gufo loads the remaining numbered shards. Add `--speculative mtp --mtp-model /models/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf` for the tested Flash Next MTP path. DeepSeek uses its own `--dspark-model` sidecar flag. Keep these auxiliary GGUFs separate from the target weights.
+Add `--log-progress` to show prefill, decode, speed, and speculative-acceptance progress in the server output.
+Point `--model` at the first shard; Gufo loads the remaining numbered shards.
+Add `--speculative mtp --mtp-model /models/MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf` for the tested Flash Next MTP path.
+DeepSeek uses its own `--dspark-model` sidecar flag. Keep these auxiliary GGUFs separate from the target weights.
+
+The Gufo image builds XRT core, coreutil and the AMD XDNA userspace plugin from the pinned xdna-driver source and its XRT submodule.
+A separate build stage compiles Gufo's NPU programs and Linux dispatch libraries from the same Gufo revision using IRON, Peano and XRT's `xclbinutil`.
+
+For NPU speech, expose `/dev/accel/accel0` to the container, grant its user access to the device's render group, and run `gufo serve tts --model /models/VoiceDesign --npu`.
+The host needs working IOMMU shared virtual addressing (SVA).
+The Gufo process also needs sufficient locked memory for XRT buffer mappings; running as a rootless container, VoiceDesign 1.7B service synthesized successfully with an 8 GiB soft and hard memlock limit (`--ulimit memlock=8589934592:8589934592` in Podman).
+
+This was tested with NPU runtime power control set to `on`.
+Budget host memory for the NPU as well as the integrated GPU, which share system RAM; the numbers provided above are meant to be a reference point - your specific requirements may differ.
+
+To qualify the NPU changes against an existing Gufo runtime, pass its immutable image reference as `GUFO_RUNTIME` and its full revision (from `gufo --version`) as `GUFO_COMMIT`.
+The build verifies the revision before shipping the designs.
+Omit `GUFO_RUNTIME` for a full source build.
+
 
 > [!IMPORTANT]
 > `rocm-10.0-engramhalo` is the exception to the usual Strix Halo `--load-mode none`
