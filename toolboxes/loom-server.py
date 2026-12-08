@@ -19,6 +19,7 @@ def deployment(package, name, context, speculation, draft_tokens=None, preset=No
     definition = {"kind": "text", "context_capacity": context, "rows": rows}
     if speculation == "disabled":
         definition["draft_depth"] = 0
+        definition["continuation_epochs"] = 1
     elif draft_tokens is not None:
         definition["draft_depth"] = draft_tokens
     model = {"path": str(package)}
