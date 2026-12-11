@@ -1,0 +1,13 @@
+diff --git a/apps/hip_decode_token_main.cpp b/apps/hip_decode_token_main.cpp
+index f7db901d9..54cd6972c 100644
+--- a/apps/hip_decode_token_main.cpp
++++ b/apps/hip_decode_token_main.cpp
+@@ -2709,7 +2709,6 @@ static int run_decode_entry(
+                 "or in the prefill-only arithmetic of a fast prefill profile");
+         auto prefill_binding_request = binding_request;
++        // The siblings share scratch, including the decode router's status and shared-gate slots.
+         auto prefill_buffer_request = buffer_request;
+-        prefill_buffer_request.shared_router_gate = false;
+-        prefill_buffer_request.moe_route_validation = false;
+         prefill_binding_request.dense_a8 = prefill_buffer_request.dense_a8 = prefill_dense_a8;
+         std::string gsq_moe_receipt;

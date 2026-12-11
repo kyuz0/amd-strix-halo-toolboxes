@@ -39,10 +39,18 @@ jobs:
           TAG="rocm-10.1-strix-engine-lab_83c6d085_a894d7a0_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
           docker build --progress=plain --build-arg BUILD_JOBS=2 --build-arg "TOOLBOX_COMMIT=$GITHUB_SHA" \
             -f Dockerfile.rocm-10.1-strix-engine-lab -t strix-engine-lab-candidate .
+          docker build --target builder --progress=plain --build-arg BUILD_JOBS=2 --build-arg "TOOLBOX_COMMIT=$GITHUB_SHA" \
+            -f Dockerfile.rocm-10.1-strix-engine-lab -t strix-engine-lab-contracts .
+          docker run --rm --network=none -v "$PWD:/receipts:rw" --entrypoint bash strix-engine-lab-contracts -c '
+            set -euo pipefail
+            cmake -S /work/source -B /work/build -DBUILD_TESTING=ON
+            cmake --build /work/build --parallel 2 --target strix-execution-buffer-tests strix-session-executor-handoff-tests strix-qwen-yarn-host-compile-tests
+            ctest --test-dir /work/build --output-on-failure --output-junit /receipts/strix-contract-tests.xml -R "^(strix-execution-buffer-tests|strix-session-executor-handoff-tests|strix-qwen-yarn-host-compile-tests)$"
+          '
           docker run --rm --network=none strix-engine-lab-candidate strix --version | tee strix-version.json
           docker run --rm --network=none strix-engine-lab-candidate \
             cat /usr/local/share/strix/support/build-provenance.json | tee strix-provenance.json
-          jq -e '.engine_commit == "83c6d0859b4bc5e167cf6e2d54d7952684c192dd" and .source_patch_sha256 == "a894d7a0ac63f24dac4720096e7b30bff810688ea3606671cffb7fe748ca2b9f" and .gcc_manifest_value_init_patch_sha256 == "b6c2dfac23ed6a57df02ccf661f792de2b9f2ec7316821f31b25074a36757789"' strix-provenance.json
+          jq -e '.engine_commit == "83c6d0859b4bc5e167cf6e2d54d7952684c192dd" and .source_patch_sha256 == "a894d7a0ac63f24dac4720096e7b30bff810688ea3606671cffb7fe748ca2b9f" and .gcc_manifest_value_init_patch_sha256 == "b6c2dfac23ed6a57df02ccf661f792de2b9f2ec7316821f31b25074a36757789" and .qfn_sibling_scratch_patch_sha256 == "320aee5ce2f0882a2ae0fc4c7b79228777143f95d88b923c018394704d4f285e"' strix-provenance.json
           docker run --rm --network=none strix-engine-lab-candidate strix models list --json > strix-models.json
           docker run --rm --network=none strix-engine-lab-candidate llama-gguf-split --version
           docker tag strix-engine-lab-candidate "$IMAGE:$TAG"
@@ -63,3 +71,4 @@ jobs:
             toolboxes/strix-provenance.json
             toolboxes/strix-models.json
             toolboxes/strix-push.log
+            toolboxes/strix-contract-tests.xml
