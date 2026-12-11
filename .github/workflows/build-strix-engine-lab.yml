@@ -42,7 +42,7 @@ jobs:
           docker run --rm --network=none strix-engine-lab-candidate strix --version | tee strix-version.json
           docker run --rm --network=none strix-engine-lab-candidate \
             cat /usr/local/share/strix/support/build-provenance.json | tee strix-provenance.json
-          jq -e '.engine_commit == "83c6d0859b4bc5e167cf6e2d54d7952684c192dd" and .source_patch_sha256 == "a894d7a0ac63f24dac4720096e7b30bff810688ea3606671cffb7fe748ca2b9f" and .gcc_manifest_value_init_patch_sha256 == "8438cff7707d2993710f0a1638762d90057f2f0171593b4d36f4a5b54073e80b"' strix-provenance.json
+          jq -e '.engine_commit == "83c6d0859b4bc5e167cf6e2d54d7952684c192dd" and .source_patch_sha256 == "a894d7a0ac63f24dac4720096e7b30bff810688ea3606671cffb7fe748ca2b9f" and .gcc_manifest_value_init_patch_sha256 == "b6c2dfac23ed6a57df02ccf661f792de2b9f2ec7316821f31b25074a36757789"' strix-provenance.json
           docker run --rm --network=none strix-engine-lab-candidate strix models list --json > strix-models.json
           docker run --rm --network=none strix-engine-lab-candidate llama-gguf-split --version
           docker tag strix-engine-lab-candidate "$IMAGE:$TAG"
