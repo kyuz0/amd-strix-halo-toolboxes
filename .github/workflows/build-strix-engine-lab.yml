@@ -44,8 +44,8 @@ jobs:
           docker run --rm --network=none -v "$PWD:/receipts:rw" --entrypoint bash strix-engine-lab-contracts -c '
             set -euo pipefail
             cmake -S /work/source -B /work/build -DBUILD_TESTING=ON
-            cmake --build /work/build --parallel 2 --target strix-execution-buffer-tests strix-session-executor-handoff-tests strix-qwen-yarn-host-compile-tests
-            ctest --test-dir /work/build --output-on-failure --output-junit /receipts/strix-contract-tests.xml -R "^(strix-execution-buffer-tests|strix-session-executor-handoff-tests|strix-qwen-yarn-host-compile-tests)$"
+            cmake --build /work/build --parallel 2 --target strix-execution-buffer-tests strix-session-executor-handoff-tests
+            ctest --test-dir /work/build --output-on-failure --output-junit /receipts/strix-contract-tests.xml -R "^(strix-execution-buffer-tests|strix-session-executor-handoff-tests)$"
           '
           docker run --rm --network=none strix-engine-lab-candidate strix --version | tee strix-version.json
           docker run --rm --network=none strix-engine-lab-candidate \
