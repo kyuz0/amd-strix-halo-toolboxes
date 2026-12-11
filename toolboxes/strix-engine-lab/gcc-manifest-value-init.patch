@@ -1,0 +1,13 @@
+diff --git a/src/model_manifest.cpp b/src/model_manifest.cpp
+index 8961b2f3d..29dd97858 100644
+--- a/src/model_manifest.cpp
++++ b/src/model_manifest.cpp
+@@ -242,7 +242,7 @@ ModelManifest build_model_manifest(const gguf::FileInfo& info) {
+ 
+     manifest.tensors.reserve(info.tensors.size());
+     for (const auto& tensor : info.tensors) {
+-        ManifestTensor entry;
++        ManifestTensor entry{};
+         entry.name = tensor.name;
+         entry.dimensions = tensor.dimensions;
+         entry.ggml_type = tensor.ggml_type;

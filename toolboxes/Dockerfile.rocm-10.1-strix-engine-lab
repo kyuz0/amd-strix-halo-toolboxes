@@ -14,9 +14,9 @@ ENV ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
     STRIX_BUILD_BASE=${FEDORA_BASE}
 WORKDIR /work
 RUN git init source \
-    && git -C source fetch --depth 1 https://github.com/hyukudan/strix-halo-engine-lab.git 87699d4c080f4fd14135fc288a9c8705bf990c28 \
+    && git -C source fetch --depth 1 https://github.com/hyukudan/strix-halo-engine-lab.git 83c6d0859b4bc5e167cf6e2d54d7952684c192dd \
     && git -C source checkout --detach FETCH_HEAD \
-    && test "$(git -C source rev-parse HEAD)" = 87699d4c080f4fd14135fc288a9c8705bf990c28 \
+    && test "$(git -C source rev-parse HEAD)" = 83c6d0859b4bc5e167cf6e2d54d7952684c192dd \
     && git init trellis \
     && git -C trellis fetch --depth 1 https://github.com/hyukudan/strix-trellis.git a34516bf91b9c66166bf6d3678d10fc68d6c122c \
     && git -C trellis checkout --detach FETCH_HEAD \
@@ -24,6 +24,9 @@ RUN git init source \
 COPY strix-engine-lab/ignore-eos.patch /work/ignore-eos.patch
 RUN git -C source apply --check /work/ignore-eos.patch \
     && git -C source apply /work/ignore-eos.patch
+COPY strix-engine-lab/gcc-manifest-value-init.patch /work/gcc-manifest-value-init.patch
+RUN git -C source apply --check /work/gcc-manifest-value-init.patch \
+    && git -C source apply /work/gcc-manifest-value-init.patch
 COPY strix-engine-lab/build-native.sh strix-engine-lab/package-native.py /work/
 RUN BUILD_JOBS="$BUILD_JOBS" bash /work/build-native.sh \
     && python3 /work/package-native.py
@@ -62,8 +65,8 @@ LABEL org.opencontainers.image.source="https://github.com/kyuz0/amd-strix-halo-t
       org.opencontainers.image.revision="${TOOLBOX_COMMIT}" \
       org.opencontainers.image.title="Strix Halo Engine Lab ROCm 10.1 for gfx1151" \
       io.toolbox-management.engine.source="https://github.com/hyukudan/strix-halo-engine-lab" \
-      io.toolbox-management.engine.revision="87699d4c080f4fd14135fc288a9c8705bf990c28" \
-      io.toolbox-management.engine.patch="deepseek-http-ignore-eos" \
+      io.toolbox-management.engine.revision="83c6d0859b4bc5e167cf6e2d54d7952684c192dd" \
+      io.toolbox-management.engine.patch="deepseek-http-ignore-eos,gcc-manifest-value-init" \
       com.github.containers.toolbox="true"
 WORKDIR /workspace
 CMD ["/bin/bash"]

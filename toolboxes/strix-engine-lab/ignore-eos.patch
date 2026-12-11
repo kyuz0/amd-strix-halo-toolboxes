@@ -1,8 +1,8 @@
 diff --git a/apps/deepseek41_serve_main.cpp b/apps/deepseek41_serve_main.cpp
-index ca07e76d5..46bc2c010 100644
+index 29f87f466..bf9929799 100644
 --- a/apps/deepseek41_serve_main.cpp
 +++ b/apps/deepseek41_serve_main.cpp
-@@ -2406,6 +2406,7 @@ void lead(const Args& initial, BatchForward& fwd, strix::dist::Communicator& com
+@@ -2590,6 +2590,7 @@ void lead(const Args& initial, BatchForward& fwd, strix::dist::Communicator& com
              out.set("profile", serve::parse_json(profile));
      };
      config.stop_tokens = {tokenizer->eos_token()};
@@ -10,7 +10,7 @@ index ca07e76d5..46bc2c010 100644
      config.chat_renderer = [](const serve::ChatTemplateInput& in) { return serve::render_deepseek_v41_chat(in); };
      config.output_parser = [](const std::string& t, bool thinking, const serve::Json& tools) { return serve::parse_deepseek_v41_output(t, thinking, tools); };
      config.tool_call_marker = serve::deepseek_v41_tool_marker;
-@@ -4617,6 +4618,7 @@ void serve_cohort(Args a, BatchForward& fwd, strix::dist::Communicator& comm, Wa
+@@ -4938,6 +4939,7 @@ void serve_cohort(Args a, BatchForward& fwd, strix::dist::Communicator& comm, Wa
      config.engine_description = "deepseek41 engine group (2 ranks, EP experts" + std::string(a.tp ? " + TP attention" : "") + "), " +
                                  std::to_string(a.slots) + " slots, shared multi-request decoder, greedy or seeded sampling";
      config.stop_tokens = {tokenizer->eos_token()};
@@ -19,10 +19,10 @@ index ca07e76d5..46bc2c010 100644
      config.output_parser = [](const std::string& t, bool thinking, const serve::Json& tools) { return serve::parse_deepseek_v41_output(t, thinking, tools); };
      config.tool_call_marker = serve::deepseek_v41_tool_marker;
 diff --git a/docs/engine/serving/serving.md b/docs/engine/serving/serving.md
-index 1b878204e..a1856b7c1 100644
+index c7f8e07dc..b92468257 100644
 --- a/docs/engine/serving/serving.md
 +++ b/docs/engine/serving/serving.md
-@@ -874,6 +874,8 @@ window stream shared by all slots. The calibration replay runs once.
+@@ -985,6 +985,8 @@ window stream shared by all slots. The calibration replay runs once.
  
  `/health`, `/metrics` and `/api/status` do not require the API key.
  
@@ -32,10 +32,10 @@ index 1b878204e..a1856b7c1 100644
  
  - `messages` with roles `system`, `developer`, `user`, `assistant` and `tool`; string content or text
 diff --git a/include/strix/serve/api.hpp b/include/strix/serve/api.hpp
-index fb9f96df9..dab1d1097 100644
+index af74671aa..8f82834e0 100644
 --- a/include/strix/serve/api.hpp
 +++ b/include/strix/serve/api.hpp
-@@ -228,6 +228,7 @@ struct ApiConfig {
+@@ -239,6 +239,7 @@ struct ApiConfig {
      // queue_ms} (the plain per-request wall split of the generation queue) to the chat / completion replies that
      // otherwise carry no timing block. Ignored when timed_completion_envelope already adds its own `timings`.
      bool request_timings = false;
@@ -44,10 +44,10 @@ index fb9f96df9..dab1d1097 100644
      bool minimal_metadata = false;
      std::optional<std::uint64_t> status_slots = {}; // capacity metadata without queue response headers
 diff --git a/src/serve/api.cpp b/src/serve/api.cpp
-index b984f0c74..70dcb2380 100644
+index db634f6a0..1d79ac3d5 100644
 --- a/src/serve/api.cpp
 +++ b/src/serve/api.cpp
-@@ -685,6 +685,7 @@ struct ApiService::Impl {
+@@ -700,6 +700,7 @@ struct ApiService::Impl {
          Json endpoints = Json::object();
          for (const char* name : {"chat", "completions", "messages"}) endpoints.set(name, Json(true));
          endpoints.set("responses", Json(config.responses)); out.set("endpoints", std::move(endpoints));
@@ -55,7 +55,7 @@ index b984f0c74..70dcb2380 100644
          Json sampling = Json::object();
          sampling.set("policy", Json(config.sampling_policy));
          sampling.set("greedy", Json(true)); sampling.set("sample", Json(engine_samples));
-@@ -1436,7 +1437,7 @@ struct ApiService::Impl {
+@@ -1476,7 +1477,7 @@ struct ApiService::Impl {
          const std::function<bool(const std::string&)>& on_text, const std::function<bool()>& client_alive,
          const std::function<bool()>& idle = {}, std::shared_ptr<const ConstraintSpec> spec = {},
          const std::function<bool(const std::vector<ChatSplitter::Delta>&)>& on_delta = {},
@@ -64,7 +64,7 @@ index b984f0c74..70dcb2380 100644
          Outcome out;
          out.constraint = spec;
          out.family = ticket->output();
-@@ -1521,7 +1522,7 @@ struct ApiService::Impl {
+@@ -1561,7 +1562,7 @@ struct ApiService::Impl {
                      continue;
                  }
                  if (spec && reasoning && spec->end_thinking_id == id) reasoning = false;
@@ -73,25 +73,25 @@ index b984f0c74..70dcb2380 100644
                  const auto text = filter.push(utf8.push(tokenizer->token_bytes(id)));
                  if (!text.empty()) {
                      out.text += text;
-@@ -1569,7 +1570,7 @@ struct ApiService::Impl {
- 
+@@ -1610,7 +1611,7 @@ struct ApiService::Impl {
      std::shared_ptr<GenerationTicket> submit(std::vector<std::uint32_t> prompt, std::uint32_t max_tokens, const ResolvedSampling& sampling,
          const Json& body, std::uint32_t stable_prefix = 0, std::shared_ptr<const ConstraintSpec> spec = {},
--        std::shared_ptr<GenerationContext> context = {}, std::vector<std::uint32_t> message_starts = {}) {
-+        std::shared_ptr<GenerationContext> context = {}, std::vector<std::uint32_t> message_starts = {}, bool ignore_eos = false) {
+         std::shared_ptr<GenerationContext> context = {}, std::vector<std::uint32_t> message_starts = {},
+-        std::uint32_t session_anchor = 0) {
++        std::uint32_t session_anchor = 0, bool ignore_eos = false) {
+         const levers::RequestScope lever_scope(*queue.request_levers(), levers::RequestScope::Layer::startup);
          if (sampling.requested_sample && !engine_samples && config.sampling_policy == "reject")
              throw ApiError(400, "invalid_request_error", "sampling is refused on this server (sampling policy reject): send temperature 0 and no top_k, top_p or min_p", "temperature");
-         (void)bool_or(body, "return_token_ids", false); // reject malformed presentation before admission
-@@ -1603,7 +1604,7 @@ struct ApiService::Impl {
-         job.prefix_intermediate_limit = config.prefix_intermediate_limit;
+@@ -1646,7 +1647,7 @@ struct ApiService::Impl {
          job.message_starts = std::move(message_starts);
+         job.session_anchor = session_anchor;  // cleared below unless the job is a named-session turn
          job.max_tokens = max_tokens;
 -        job.stop_tokens = config.stop_tokens;
 +        if (!ignore_eos) job.stop_tokens = config.stop_tokens;
          job.sampling = sampling;
          if (config.session_error_envelope && config.sessions_enabled) {
              if (const auto* session = body.find("session")) {
-@@ -2451,6 +2452,14 @@ struct ApiService::Impl {
+@@ -2503,6 +2504,14 @@ struct ApiService::Impl {
  
      // ---- completions ----
      void completions(const HttpRequest&, HttpResponseWriter& response, const Json& body) {
@@ -106,7 +106,7 @@ index b984f0c74..70dcb2380 100644
          const auto* prompt_value = body.find("prompt");
          if (!prompt_value) throw ApiError(400, "invalid_request_error", "prompt is required", "prompt");
          // One candidate and no insertion; numeric logprobs requests scores, including zero.
-@@ -2481,10 +2490,15 @@ struct ApiService::Impl {
+@@ -2533,10 +2542,15 @@ struct ApiService::Impl {
          const auto interval = keepalive_seconds(body);
          const auto progress_interval = progress_seconds(body);
          const auto limit = max_tokens(body, prompt.size());
@@ -120,11 +120,11 @@ index b984f0c74..70dcb2380 100644
          Json pending_scores = Json::array(); std::uint64_t text_offset = 0;
          const auto initial_receipt = config.stream_receipts || spec ? receipt(nullptr, note, body, limit, sampling_params, spec) : Json();
 -        auto ticket = submit(prompt, limit, sampling_params, body, 0, spec);
-+        auto ticket = submit(prompt, limit, sampling_params, body, 0, spec, {}, {}, ignore_eos);
++        auto ticket = submit(prompt, limit, sampling_params, body, 0, spec, {}, {}, 0, ignore_eos);
          queue_headers(response, *ticket);
          const auto id = config.timed_completion_envelope ? completion_id("cmpl-") : random_id("cmpl-");
          const auto created = unix_now();
-@@ -2507,7 +2521,7 @@ struct ApiService::Impl {
+@@ -2559,7 +2573,7 @@ struct ApiService::Impl {
              return out;
          };
          if (!stream) {
@@ -133,7 +133,7 @@ index b984f0c74..70dcb2380 100644
              if (!outcome.error.empty()) execution_error(outcome, body);
              const auto reply = chunk(outcome.text, Json(outcome.finish == "cancelled" ? "stop" : outcome.finish), true, &outcome).dump();
              finish_entry(entry, outcome);
-@@ -2520,7 +2534,7 @@ struct ApiService::Impl {
+@@ -2572,7 +2586,7 @@ struct ApiService::Impl {
          // with receipts: an empty first chunk carries the policy right after the headers (keepalive comments follow it)
          if (config.stream_receipts || spec) writer.write("data: " + chunk("", Json(), false, nullptr).dump() + "\n\n");
          auto outcome = drive(ticket, stops, [&](const std::string& text) {
@@ -143,10 +143,10 @@ index b984f0c74..70dcb2380 100644
              auto error = stream_error(outcome);
              if (config.stream_receipts || spec) error.set("strix", receipt(&outcome, note, body, limit, sampling_params, spec));
 diff --git a/tests/serve_api_tests.cpp b/tests/serve_api_tests.cpp
-index 7d9502021..5d542f5be 100644
+index 0262bc015..3cb64c6f6 100644
 --- a/tests/serve_api_tests.cpp
 +++ b/tests/serve_api_tests.cpp
-@@ -153,6 +153,7 @@ public:
+@@ -154,6 +154,7 @@ public:
          if (prompt.find("IMITATE") != std::string::npos)  // a history with an earlier call: the model repeats it
              script = "Need weather.\n</think>\n\nChecking.\n\n<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n"
                       "</function>\n</tool_call><|im_end|>";
@@ -154,7 +154,7 @@ index 7d9502021..5d542f5be 100644
          const auto ids = tokenizer_->encode(script, true);
          GenerationStats stats;
          stats.prompt_tokens = job.prompt.size();
-@@ -203,7 +204,10 @@ private:
+@@ -206,7 +207,10 @@ private:
          auto selection = std::make_shared<ConstraintSelection>(job.constraint, trie_, tokenizer_);
          ConstraintRowSelection row(selection); GenerationStats stats; stats.prompt_tokens = job.prompt.size();
          std::vector<float> logits(tokenizer_->vocab_size(), -100); logits['a'] = logits['b'] = 2; logits['c'] = -1;
@@ -165,7 +165,7 @@ index 7d9502021..5d542f5be 100644
              row.prepare(); const auto id = row.select(logits); row.commit(); ++stats.generated_tokens;
              if (!job.on_tokens(std::span<const std::uint32_t>(&id, 1))) { stats.finish = "cancelled"; break; }
          }
-@@ -1251,6 +1255,83 @@ void test_sampled_api(const std::shared_ptr<const BpeTokenizer>& tokenizer) {
+@@ -1255,6 +1259,83 @@ void test_sampled_api(const std::shared_ptr<const BpeTokenizer>& tokenizer) {
          const auto& error = at(doc, "error");
          return at(error, "param").as_string() == field && at(error, "message").as_string().find(message) != std::string::npos;
      };

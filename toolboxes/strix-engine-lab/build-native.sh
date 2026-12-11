@@ -31,7 +31,7 @@ cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
  -DSTRIX_DS41_TRELLIS_LIBRARY=/work/trellis/build-qualification-v03/libstrix_trellis.a \
  -DSTRIX_DS41_TRELLIS_INCLUDE_DIR=/work/trellis/include \
  -DSTRIX_GLM5_TRELLIS_DIR=/work/trellis -DBUILD_TESTING=OFF \
- -DSTRIX_SOURCE_GIT_SHA=87699d4c080f4fd14135fc288a9c8705bf990c28
+ -DSTRIX_SOURCE_GIT_SHA=83c6d0859b4bc5e167cf6e2d54d7952684c192dd
 cmake --build build --parallel "${BUILD_JOBS:-12}" --target \
  strix strix-serve strix-hip-decode-token strix-deepseek41-serve strix-deepseek41-rank \
  strix-deepseek41-prefill strix-deepseek41-batch strix-deepseek41-dspark-rank \
