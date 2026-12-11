@@ -1,6 +1,6 @@
 # Strix Halo Engine Lab on gfx1151
 
-This toolbox packages [Strix Halo Engine Lab at 87699d4](https://github.com/hyukudan/strix-halo-engine-lab/tree/87699d4c080f4fd14135fc288a9c8705bf990c28), Trellis a34516bf and ROCm Core 10.1. It provides native DeepSeek V4.1 Flash 1017 USB4 serving and Qwen3.8 Flash Next HTTP serving with distillG MTP. These profiles use the native engine's GGUF assets.
+This toolbox packages [Strix Halo Engine Lab at 83c6d085](https://github.com/hyukudan/strix-halo-engine-lab/tree/83c6d0859b4bc5e167cf6e2d54d7952684c192dd), Trellis a34516bf and ROCm Core 10.1. It provides native DeepSeek V4.1 Flash 1017 USB4 serving and Qwen3.8 Flash Next HTTP serving with distillG MTP. These profiles use the native engine's GGUF assets.
 
 ## Pull the toolbox
 
@@ -9,7 +9,7 @@ In [AI Toolbox Cockpit](https://github.com/kyuz0/ai-toolbox-cockpit), select **A
 The tested immutable image can also be pulled directly:
 
 ```bash
-podman pull docker.io/kyuz0/amd-strix-halo-toolboxes@sha256:c1940034b13982827e4b19dfe5baf9b4478155d3270bcf2e8fc64852ea45ae9d
+podman pull docker.io/kyuz0/amd-strix-halo-toolboxes@sha256:9461258083b77192ab2262e2769530e749fe342ecc5f61a14dd7191b0b72bb6a
 ```
 
 The image contains the native server entry points, model registry, drafter vocabulary and GGUF merge utility. Source, patch and binary identities are installed at `/usr/local/share/strix/support/build-provenance.json`.
@@ -19,7 +19,7 @@ The image contains the native server entry points, model registry, drafter vocab
 | Model | Hardware | Context default and exercised requests |
 | --- | --- | --- |
 | DeepSeek V4.1 Flash 1017, FAST / adaptive DSpark | Two Gorgon systems, 192 GB each | 1048576 default; 1048320 input + 256 output. C1 curves with one and two USB4 cables; four concurrent 2048-input/256-output requests. |
-| Qwen3.8 Flash Next, FAST / distillG MTP | One Gorgon system, 192 GB | 262144 default; full-window input tested with one generated token. The same server subsequently served four concurrent 2048-input/256-output requests with MTP. |
+| Qwen3.8 Flash Next, FAST / distillG MTP | One Gorgon system, 192 GB | 262144 default; full-window input tested with one generated token. The same server subsequently served a 2048-input/256-output request with MTP. |
 
 Context and request limits remain editable. Qwen's source serving default is 8192 and its upstream HTTP fidelity qualification covers that window. Leave headroom below 262144 when requesting longer Qwen replies.
 
@@ -44,7 +44,7 @@ The main has IQ2_XXS expert gate/up and Q2_K expert down tensors. The dense over
 
 In **Server Mode → Strix Halo Engine Lab**, choose the model and toolbox on each node. Set **Pair role → Peer node** on one, then **API node** on the other. Use matching context and decoding choices. Leave **Concurrent requests** and **Draft tokens** blank for the engine's automatic settings; select **Speculative decoding → DSpark**. Start the peer first, then the API node. Stopping the API node drains both ranks.
 
-Serving uses the published `strix-serve --model deepseek-v4.1-flash --profile fast` recipe, with cohort scheduling and automatic DSpark/vocabulary discovery. Cache, timeout and draft-window controls retain their native defaults.
+Serving uses the published `strix serve --model deepseek-v4.1-flash --profile fast` recipe, with cohort scheduling and automatic DSpark/vocabulary discovery. Cache, timeout and draft-window controls retain their native defaults.
 
 ## Qwen3.8 Flash Next files and MTP
 
