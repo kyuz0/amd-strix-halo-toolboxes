@@ -267,6 +267,8 @@ AI Toolbox Cockpit is the recommended update path. If you created the Toolbx con
 
 ## Legacy Benchmark Archive
 
+Maintenance of [the original benchmark runner](benchmark/run_benchmarks.sh) has ended. Its source and historical outputs remain available for reference.
+
 The benchmark results in this repository are legacy and are no longer updated. For recent benchmarks, improved methodology, and interactive benchmark curves, visit [local-llm-benchmarks.dev](https://local-llm-benchmarks.dev/).
 
 The previous results remain available as an archive in the [interactive viewer](https://kyuz0.github.io/amd-strix-halo-toolboxes/) and its [toolbox comparison](https://kyuz0.github.io/amd-strix-halo-toolboxes/toolbox-performance.html).
@@ -308,3 +310,9 @@ Run models across a cluster of Strix Halo machines using `run_distributed_llama.
 *   [Strix Halo Home Lab (deseven)](https://strixhalo-homelab.d7.wtf/)
 *   [Strix Halo Testing Builds (lhl)](https://github.com/lhl/strix-halo-testing/tree/main)
 *   [AMD ROCm 7.14 installation guide](https://rocm.docs.amd.com/en/docs-7.14.0/install/rocm.html)
+
+## License
+
+The project’s original code, documentation and benchmark data are available under the [Apache License 2.0](LICENSE) to the extent the project has the rights to license them. Third-party material, including upstream software, model weights and bundled dependencies, remains subject to its own terms.
+
+When reusing benchmark results, please cite this repository and identify the source files or commit so readers can trace the measurements.

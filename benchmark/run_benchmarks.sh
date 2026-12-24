@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Archived for reference. This runner is no longer maintained.
 set -uo pipefail
 
 MODEL_DIR="$(realpath ~/models)"
