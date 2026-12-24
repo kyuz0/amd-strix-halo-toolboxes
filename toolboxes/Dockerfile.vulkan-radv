@@ -46,7 +46,7 @@ FROM registry.fedoraproject.org/fedora-minimal:44
 
 # runtime deps
 RUN microdnf -y --nodocs --setopt=install_weak_deps=0 install \
-  bash ca-certificates libatomic libstdc++ libgcc libibverbs \
+  bash ca-certificates libatomic libstdc++ libgcc libibverbs ffmpeg-free sudo \
   vulkan-loader vulkan-loader-devel vulkaninfo mesa-vulkan-drivers radeontop procps-ng \
   && microdnf clean all && rm -rf /var/cache/dnf/*
 
@@ -68,3 +68,9 @@ RUN chmod +x /usr/local/bin/gguf-vram-estimator.py
 
 # shell
 CMD ["/bin/bash"]
+
+# Exercise the video input tools used by llama.cpp in the final runtime.
+RUN ffmpeg -v error -f lavfi -i color=size=64x64 -frames:v 2 -c:v libvpx-vp9 /tmp/input.webm \
+    && ffprobe -v error -show_streams /tmp/input.webm | grep -q '^codec_type=video$' \
+    && ffmpeg -v error -xerror -i /tmp/input.webm -f null - \
+    && rm /tmp/input.webm
