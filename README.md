@@ -131,6 +131,8 @@ For manual use, `maya-prepare --help` and `maya-serve --help` describe the same 
 
 ### Gufo ROCm 10.0 toolbox
 
+Gufo MP4 export uses Fedora’s OpenH264 encoder at a target bitrate of 12 Mbit/s. The image sets `GUFO_FFMPEG` to a wrapper that translates Gufo’s x264 options for this encoder.
+
 [`toolboxes/Dockerfile.rocm-10.0-gufo`](toolboxes/Dockerfile.rocm-10.0-gufo) builds the standalone [Gufo](https://github.com/gufo-org/gufo) engine from upstream `main` against the gfx1151 ROCm 10.0 package set. The `poll-gufo` workflow checks upstream every four hours and rebuilds when its commit differs from the published image revision. Recipe and build-workflow changes also trigger a rebuild. Each build uses an exact upstream commit, records it in the image and binary, and checks version/help before publication. Manual builds select `rocm-10.0-gufo`. Use the optional `gufo_commit` input to select an exact upstream main commit. The Dockerfile defaults to reviewed upstream commit `425e3513cfe62d99646f0222c471b24506223505` for local builds. The published experimental channel is `docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-gufo`.
 
 ```sh
