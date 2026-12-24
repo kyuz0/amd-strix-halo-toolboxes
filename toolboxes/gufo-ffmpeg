@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+# Gufo requests the x264 preset and CRF together. Fedora supplies OpenH264.
+# Preserve all other FFmpeg invocations and the inherited media pipe descriptors.
+args=()
+while (( $# )); do
+    if [[ $1 == -c:v && $2 == libx264 && $3 == -preset && $4 == fast && $5 == -crf && $6 == 18 ]]; then
+        args+=(-c:v libopenh264 -b:v 12M)
+        shift 6
+    else
+        args+=("$1")
+        shift
+    fi
+done
+exec /usr/bin/ffmpeg "${args[@]}"
