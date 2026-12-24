@@ -78,7 +78,7 @@ EOF
 # meta-package supplies the runtime libraries while avoiding developer tools.
 RUN microdnf -y --nodocs --setopt=install_weak_deps=0 \
   install \
-  bash ca-certificates libatomic libstdc++ libgcc libgomp libibverbs sudo \
+  bash ca-certificates libatomic libstdc++ libgcc libgomp libibverbs librdmacm sudo \
   amdrocm10.0-gfx1151 \
   radeontop procps-ng \
   && microdnf clean all && rm -rf /var/cache/dnf/* \
