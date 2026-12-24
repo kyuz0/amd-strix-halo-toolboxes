@@ -173,3 +173,11 @@ RUN gufo --version | head -n 1 | grep -F "($GUFO_COMMIT)" \
     && cd /usr/local/share/gufo/npu \
     && test -s npu-artifacts.txt \
     && while IFS= read -r artifact; do test -s "$artifact" || exit 1; done < npu-artifacts.txt
+
+# Test the encoder path used by Gufo before publishing the runtime.
+COPY --chmod=755 gufo-ffmpeg /usr/local/bin/gufo-ffmpeg
+ENV GUFO_FFMPEG=/usr/local/bin/gufo-ffmpeg
+RUN "$GUFO_FFMPEG" -v error -f lavfi -i color=size=128x128:rate=24 -frames:v 4 \
+      -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart /tmp/gufo.mp4 \
+    && ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 /tmp/gufo.mp4 | grep -Fx h264 \
+    && rm /tmp/gufo.mp4
