@@ -35,6 +35,10 @@ RUN git clone -b ${BRANCH} --single-branch ${REPO} .
 
 COPY llama-grammar.patch /tmp/llama-grammar.patch
 
+# Match the gfx1151 W4A4 rows-per-warp precision to the adjacent SRAM stride.
+# The replacement becomes a no-op once upstream supplies the fourth argument.
+RUN sed -i '/void ggml_cuda_mmq_vec_dot_rocmi4_w4a4_wmma(/,/^}/s/ggml_cuda_mmq_get_rows_per_warp(type, J, fallback);/ggml_cuda_mmq_get_rows_per_warp(type, J, fallback, GGML_PREC_Q8);/' ggml/src/ggml-cuda/mmq-vec-dot.cuh
+
 # build — ROCm/HIP only
 # GGML_HIP_FORCE_MMQ=ON is required for ROCmFP4 MMQ kernels.
 # GGML_HIP_ROCMI4_W4A4=ON enables the opt-in gfx1151 IU4 path required to
@@ -92,7 +96,7 @@ EOF
 # meta-package supplies the runtime libraries while avoiding developer tools.
 RUN microdnf -y --nodocs --setopt=install_weak_deps=0 \
   install \
-  bash ca-certificates libatomic libstdc++ libgcc libgomp libibverbs sudo \
+  bash ca-certificates libatomic libstdc++ libgcc libgomp libibverbs librdmacm sudo \
   amdrocm10.0-gfx1151 \
   radeontop procps-ng \
   && microdnf clean all && rm -rf /var/cache/dnf/* \
