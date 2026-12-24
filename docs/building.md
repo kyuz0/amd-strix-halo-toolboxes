@@ -57,9 +57,7 @@ podman run --rm llama-hrx-staging llama-cli --version
 To try it on a Strix Halo host, provide both GPU devices:
 
 ```sh
-toolbox create llama-hrx-staging --image localhost/llama-hrx-staging \
-  -- --device /dev/dri --device /dev/kfd --group-add video --group-add render \
-  --security-opt seccomp=unconfined
+toolbox create llama-hrx-staging --image localhost/llama-hrx-staging
 toolbox enter llama-hrx-staging
 llama-cli --list-devices
 ```
@@ -92,9 +90,7 @@ commits. The workflow can also be run on demand with `backends=rocm-10.0-strix-l
 `--no-cache`, so every published tag recompiles the custom ROCm runtime from branch HEAD too.
 
 ```sh
-toolbox create llama-rocm-10.0-strix-llama --image localhost/llama-rocm-10.0-strix-llama \
-  -- --device /dev/dri --device /dev/kfd --group-add video --group-add render \
-  --security-opt seccomp=unconfined
+toolbox create llama-rocm-10.0-strix-llama --image localhost/llama-rocm-10.0-strix-llama
 ```
 
 The image carries no wrapper and no baked server flags. This is the configuration measured at 1207 t/s
@@ -130,11 +126,10 @@ llama-server -m model.gguf --mmproj mmproj-BF16.gguf --mmproj-device ROCm0 -dev 
 Create a new toolbox using your freshly built image:
 
 ```sh
-toolbox create llama-vulkan-radv --image localhost/llama-vulkan-radv \
-  -- --device /dev/dri --group-add video --security-opt seccomp=unconfined
+toolbox create llama-vulkan-radv --image localhost/llama-vulkan-radv
 ```
 
-Replace the backend/image name and device/group options as needed (see main README Section 2.1).
+Use the matching local image and container name. See [manual setup](../README.md#manual-container-setup) for GPU checks.
 
 ---
 

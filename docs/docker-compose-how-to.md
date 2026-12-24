@@ -1,119 +1,93 @@
-## How to use docker-compose instead of toolbox
+# Run llama-server with Docker Compose
 
-## Table of Contents
+Use the published images directly. Follow the [Strix Halo host guide](https://strix-halo-toolboxes.com/#config) first. ROCm needs access to `/dev/kfd` and `/dev/dri`. Vulkan RADV needs only `/dev/dri`.
 
-1.  [Vulkan RADV](#1-vulkan-radv)
-2.  [ROCm-6.4.4+ROCWMMA](#2-rocm-644-rocwmma)
+## Prepare the host
 
-## 1. Vulkan (RADV)
+Run these commands from a new project directory on Linux. Use a dedicated models directory. The server discovers GGUF files there and loads one model at a time. Put the shards of each split model together in its own subdirectory.
 
-1.  Select applicable backend Dockerfile from repo. Example:  
-    https://github.com/kyuz0/amd-strix-halo-toolboxes/blob/main/toolboxes/Dockerfile.vulkan-radv
-    
-2.  In the build file, change shell command to:
-
-
-```
-# shell
-CMD ["/bin/bash", "-c", "llama-server --host $HOST --port $PORT -c $CONTEXT_LENGTH --temp $TEMPERATURE --jinja --load-mode none -ngl $NGL -fa $FA -m $MODEL_PATH"]
+```sh
+mkdir -p models
+export RENDER_GID="$(getent group render | cut -d: -f3)"
+export VIDEO_GID="$(getent group video | cut -d: -f3)"
 ```
 
-3.  Build container with:
+For Docker Engine, save the following as `compose.yaml`. The two services share a local port, so select one at a time. The server is reachable only from the host.
 
-```
-docker build -f Dockerfile.vulkan-radv -t vulkan-radv:1.0 .
-```
+```yaml
+x-server: &server
+  ports:
+    - "127.0.0.1:8080:8080"
+  volumes:
+    - ./models:/models:ro
+  group_add:
+    - "${RENDER_GID:?Set RENDER_GID}"
+    - "${VIDEO_GID:?Set VIDEO_GID}"
+  command:
+    - llama-server
+    - --host
+    - 0.0.0.0
+    - --port
+    - "8080"
+    - --models-dir
+    - /models
+    - --models-max
+    - "1"
+    - -ngl
+    - "999"
+    - -fa
+    - "1"
+    - --load-mode
+    - none
 
-4.  Download your model files to a directory. We will mount this from the container. I use:
-
-```
-/mnt/models
-```
-
-5.  Create your docker compose, using this template. Change the ports and paths as needed.
-
-```
 services:
-  gpt-oss-120b:
-    container_name: gpt-oss-120b
-    image: vulkan-radv:1.0
-    ports:
-      - "8069:8069"
-    volumes:
-      - /mnt/models:/mnt/models
+  rocm:
+    <<: *server
+    profiles: [rocm]
+    image: docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0
     devices:
-      - "/dev/dri:/dev/dri"
-    privileged: true
-    restart: unless-stopped
-    environment:
-      - HOST=0.0.0.0
-      - PORT=8069
-      - CONTEXT_LENGTH=120000
-      - TEMPERATURE=0.0
-      - MODEL_PATH=/mnt/models/gpt-oss-120b-UD-Q4_K_XL/gpt-oss-120b-UD-Q4_K_XL-00001-of-00002.gguf
-      - NGL=999
-      - FA=on
-```
-
-6.  Start as usual.
-
-```
-docker compose up -d
-```
-
-## 2. ROCm-6.4.4-ROCWMMA  
-
-1.  Select applicable backend Dockerfile from repo. Example:  
-    https://github.com/kyuz0/amd-strix-halo-toolboxes/blob/main/toolboxes/Dockerfile.rocm-6.4.4-rocwmma
-    
-3.  In the build file, change shell command to:
-    
-
-```
-# shell
-CMD ["/bin/bash", "-c", "llama-server --host $HOST --port $PORT -c $CONTEXT_LENGTH --temp $TEMPERATURE --jinja --load-mode none -ngl $NGL -fa $FA -m $MODEL_PATH"]
-```
-
-3.  Build container with:
-
-```
-docker build -f Dockerfile.rocm-6.4.4-rocwmma -t rocm-6.4.4-rocwmma:1.0 .
-```
-
-4.  Download your model files to a directory. We will mount this from the container. I use:
-
-```
-/mnt/models
-```
-
-5.  Create your docker compose, using this template. Change the ports and paths as needed.
-
-```
-services:
-  gpt-oss-120b:
-    container_name: gpt-oss-120b
-    image: rocm-6.4.4-rocwmma:1.0
-    ports:
-      - "8069:8069"
-    volumes:
-      - /mnt/models:/mnt/models
+      - /dev/dri:/dev/dri
+      - /dev/kfd:/dev/kfd
+  vulkan:
+    <<: *server
+    profiles: [vulkan]
+    image: docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv
     devices:
-      - "/dev/dri:/dev/dri"
-      - "/dev/kfd:/dev/kfd"
-    privileged: true
-    restart: unless-stopped
-    environment:
-      - HOST=0.0.0.0
-      - PORT=8069
-      - CONTEXT_LENGTH=120000
-      - TEMPERATURE=0.0
-      - MODEL_PATH=/mnt/models/gpt-oss-120b-UD-Q4_K_XL/gpt-oss-120b-UD-Q4_K_XL-00001-of-00002.gguf
-      - NGL=999
-      - FA=on
+      - /dev/dri:/dev/dri
 ```
 
-6.  Start as usual.
+On SELinux hosts, use `./models:/models:ro,z` if the dedicated directory needs a shared container label.
 
+### Rootless Podman with crun
+
+When Docker Compose connects to Podman’s rootless socket, replace the entire `group_add` block in `x-server` with the following lines. This [crun annotation](https://github.com/containers/crun/blob/main/crun.1.md) preserves the host user’s supplementary groups. Confirm your host user already has GPU access.
+
+```yaml
+  annotations:
+    run.oci.keep_original_groups: "1"
 ```
-docker compose up -d
+
+You can also use the [direct Podman commands](../README.md#rootless-podman).
+
+## Start and verify
+
+Set `BACKEND=vulkan` for RADV or use ROCm below. Run the commands in the same shell as the group exports.
+
+```sh
+export BACKEND=rocm
+docker compose --profile "$BACKEND" config
+docker compose --profile "$BACKEND" pull
+docker compose --profile "$BACKEND" up -d
+docker compose --profile "$BACKEND" exec -T "$BACKEND" llama-cli --list-devices
+docker compose --profile "$BACKEND" logs --tail 40
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS http://127.0.0.1:8080/v1/models
+```
+
+Confirm that the device list includes your Radeon GPU. The health endpoint checks the server and can succeed even without GPU access. Open [the WebUI](http://127.0.0.1:8080/) and select a model. An empty model list means the router has no models to offer. Check the mount and restart the service after adding files.
+
+Before switching backends, stop the selected service.
+
+```sh
+docker compose --profile "$BACKEND" down
 ```

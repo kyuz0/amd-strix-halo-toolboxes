@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 
-set -e
+set -eo pipefail
 
 # List of all known toolboxes and their configurations
 declare -A TOOLBOXES
 
-TOOLBOXES["llama-vulkan-radv"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv --device /dev/dri --group-add video --security-opt seccomp=unconfined"
-TOOLBOXES["llama-vulkan-radv-performance"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv-performance --device /dev/dri --group-add video --security-opt seccomp=unconfined"
-TOOLBOXES["llama-rocm-10.0"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0 --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["gufo-rocm-10.0"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-gufo --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["llama-rocm-10.0-engramhalo"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-engramhalo --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["llama-rocm-10.0-strix-llama"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-strix-llama --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["llama-rocm-7.2.4-rdma-fix"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-7.2.4-rdma-fix --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["llama-rocm-7.2.4-turboquant"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-7.2.4-turboquant --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["llama-rocm-10.0-rocmfpx"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-rocmfpx --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
-TOOLBOXES["llama-vulkan-rocmfpx"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-rocmfpx --device /dev/dri --group-add video --security-opt seccomp=unconfined"
-TOOLBOXES["llama-therock-nightly"]="docker.io/kyuz0/amd-strix-halo-toolboxes:therock-nightly --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo --security-opt seccomp=unconfined"
+TOOLBOXES["llama-vulkan-radv"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv"
+TOOLBOXES["llama-vulkan-radv-performance"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv-performance"
+TOOLBOXES["llama-rocm-10.0"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0"
+TOOLBOXES["gufo-rocm-10.0"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-gufo"
+TOOLBOXES["llama-rocm-10.0-engramhalo"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-engramhalo"
+TOOLBOXES["llama-rocm-10.0-strix-llama"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-strix-llama"
+TOOLBOXES["llama-rocm-7.2.4-rdma-fix"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-7.2.4-rdma-fix"
+TOOLBOXES["llama-rocm-7.2.4-turboquant"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-7.2.4-turboquant"
+TOOLBOXES["llama-rocm-10.0-rocmfpx"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-rocmfpx"
+TOOLBOXES["llama-vulkan-rocmfpx"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-rocmfpx"
+TOOLBOXES["llama-therock-nightly"]="docker.io/kyuz0/amd-strix-halo-toolboxes:therock-nightly"
 
 function usage() {
   echo "Usage: $0 [all|toolbox-name1 toolbox-name2 ...]"
@@ -38,25 +38,14 @@ function usage() {
   exit 1
 }
 
-# Check OS and set appropriate toolbox command
-if [ -f /etc/os-release ]; then
+# Both managers expose the host /dev tree and inherit the host ulimits.
+# Toolbx does not forward arbitrary trailing arguments to Podman.
+TOOLBOX_CMD=toolbox
+if [[ -f /etc/os-release ]]; then
   . /etc/os-release
-  if [ "$ID" = "ubuntu" ] || [ "$ID" = "debian" ]; then
-    TOOLBOX_CMD="distrobox"
-  else
-    TOOLBOX_CMD="toolbox"
-  fi
-fi
-
-# Match the known-good RDMA setup used by the vLLM Toolbx project.
-# Distrobox already manages host device integration and is left unchanged.
-RDMA_OPTIONS=""
-if [ "$TOOLBOX_CMD" = "toolbox" ]; then
-  if [ -d /dev/infiniband ]; then
-    echo "🔎 InfiniBand devices detected. Enabling RDMA for Toolbx."
-    RDMA_OPTIONS="--device /dev/infiniband --group-add rdma --ulimit memlock=-1"
-  else
-    echo "ℹ️  No InfiniBand devices detected."
+  if [[ $ID == ubuntu || $ID == debian || " ${ID_LIKE:-} " == *" debian "* ]]; then
+    TOOLBOX_CMD=distrobox
+    export DBX_CONTAINER_MANAGER=podman
   fi
 fi
 
@@ -93,39 +82,58 @@ else
   done
 fi
 
-# Loop through selected toolboxes
+create_box() {
+  if [[ $TOOLBOX_CMD == distrobox ]]; then
+    distrobox create --yes --name "$1" --image "$2"
+  else
+    toolbox create --image "$2" "$1"
+  fi
+}
+
 for name in "${SELECTED_TOOLBOXES[@]}"; do
-  config="${TOOLBOXES[$name]}"
-  image=$(echo "$config" | awk '{print $1}')
-  options="${config#* }"
-  if [ -n "$RDMA_OPTIONS" ]; then
-    options="$options $RDMA_OPTIONS"
+  image=${TOOLBOXES[$name]}
+  if [[ $name != *vulkan* && -n ${HSA_OVERRIDE_GFX_VERSION:-} ]]; then
+    echo "Warning: HSA_OVERRIDE_GFX_VERSION is set. Check that the GPU reports gfx1151." >&2
   fi
 
-  echo "🔄 Refreshing $name (image: $image)"
-
-  # Remove the toolbox if it exists
-  if $TOOLBOX_CMD list | grep -q "$name"; then
-    echo "🧹 Removing existing toolbox: $name"
-    $TOOLBOX_CMD rm -f "$name"
-  fi
-
-  echo "⬇️ Pulling latest image: $image"
+  echo "Pulling $image before replacing $name"
   podman pull "$image"
 
-  echo "📦 Recreating toolbox: $name"
-  $TOOLBOX_CMD create "$name" --image "$image" -- $options
+  backup=
+  if podman container exists "$name"; then
+    # Never replace an unrelated container, including one owned by the other manager.
+    owner=$(podman inspect --type container --format '
+      {{- if eq (index .Config.Labels "manager") "distrobox" -}}
+        distrobox
+      {{- else if or (eq (index .Config.Labels "com.github.containers.toolbox") "true")
+                     (eq (index .Config.Labels "com.github.debarshiray.toolbox") "true") -}}
+        toolbox
+      {{- end -}}' "$name")
+    if [[ $owner != "$TOOLBOX_CMD" ]]; then
+      echo "Refusing to replace $name. It is not managed by $TOOLBOX_CMD." >&2
+      exit 1
+    fi
+    backup="$name.previous.$$"
+    podman rename "$name" "$backup"
+  elif [[ $? != 1 ]]; then
+    echo "Could not check for $name" >&2
+    exit 1
+  fi
 
-  # --- Cleanup: remove dangling images ---
-  repo="${image%:*}"
-
-  # Remove dangling images from this repository (typically prior pulls of this tag)
-  while read -r id; do
-    podman image rm -f "$id" >/dev/null 2>&1 || true
-  done < <(podman images --format '{{.ID}} {{.Repository}}:{{.Tag}}' \
-           | awk -v r="$repo" '$2==r":<none>" {print $1}')
-  # --- end cleanup ---
-
-  echo "✅ $name refreshed"
-  echo
+  if create_box "$name" "$image" && podman container exists "$name"; then
+    if [[ -n $backup ]]; then
+      podman rm -f "$backup"
+    fi
+    echo "$name refreshed"
+  else
+    echo "Creation failed for $name" >&2
+    if [[ -n $backup ]]; then
+      echo "Restoring $backup" >&2
+      if podman container exists "$name"; then
+        podman rename "$name" "$name.failed.$$"
+      fi
+      podman rename "$backup" "$name"
+    fi
+    exit 1
+  fi
 done

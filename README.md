@@ -14,7 +14,7 @@ pipx install git+https://github.com/kyuz0/ai-toolbox-cockpit.git
 ai-toolbox-cockpit
 ```
 
-The repository's [`refresh-toolboxes.sh`](refresh-toolboxes.sh) remains available for manual Toolbx refreshes. The Cockpit is recommended for normal installation and updates.
+The repository's [`refresh-toolboxes.sh`](refresh-toolboxes.sh) remains available for manual Toolbx and Distrobox refreshes. The Cockpit is recommended for normal installation and updates.
 
 For automatic Framework cooling and TuneD profile switching, see the [GPU workload watcher](systemd/gpu-workload-watch/README.md). It detects llama.cpp, DS4, hipfire, vLLM, and the Halogen Flash API server, including containerized processes.
 
@@ -180,40 +180,37 @@ The images include RDMA support for llama.cpp RPC. On Linux hosts with a
 RoCEv2-capable NIC, llama.cpp automatically negotiates the RDMA transport when
 available and otherwise falls back to TCP.
 
-On Toolbx hosts, `refresh-toolboxes.sh` detects `/dev/infiniband` and adds the
-required device, `rdma` group, and unlimited memlock options automatically.
-For manual Toolbx creation, append:
-
-```sh
---device /dev/infiniband --group-add rdma --ulimit memlock=-1
-```
+Toolbx and Distrobox expose host devices and inherit host resource limits. For RDMA, check access to `/dev/infiniband` and the locked memory limit (`ulimit -l`) inside the container. For direct Podman runs with RDMA, add `--device /dev/infiniband` and ensure the host user has the required group access and memlock allowance.
 
 ## Manual container setup
 
-Use these commands only if you prefer to manage the container yourself. For the guided, tested path across Toolbx, Distrobox, Podman, and Docker, use [AI Toolbox Cockpit](#recommended-setup-ai-toolbox-cockpit).
-
-The examples below use Toolbx. See the [central Strix Halo setup guide](https://strix-halo-toolboxes.com/) for host preparation and other supported container engines.
+Follow the [host setup guide](https://strix-halo-toolboxes.com/#config) for firmware, unified memory and GPU access. For the driver’s shared memory limit, see [AMD’s TTM instructions](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installryz/native_linux/install-ryzen.html#configure-shared-memory). The `amd-ttm` utility reports the current limit. Choose a value that leaves enough RAM for the OS and other applications. Verify the memory reported by `llama-cli --list-devices` after rebooting.
 
 ### 1. Create and enter a container
 
-**Option A: Vulkan (RADV/AMDVLK)** - best for compatibility
-```sh
-toolbox create llama-vulkan-radv \
-  --image docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv \
-  -- --device /dev/dri --group-add video --security-opt seccomp=unconfined
+Choose one backend. Toolbx uses the host device tree directly.
 
+```sh
+toolbox create --image docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0 llama-rocm-10.0
+toolbox enter llama-rocm-10.0
+```
+
+For Vulkan RADV, use the following commands instead.
+
+```sh
+toolbox create --image docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv llama-vulkan-radv
 toolbox enter llama-vulkan-radv
 ```
 
-**Option B: ROCm (Recommended for Performance)**
-```sh
-toolbox create llama-rocm-10.0 \
-  --image docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0 \
-  -- --device /dev/dri --device /dev/kfd --group-add video --group-add render --group-add sudo \
-  --security-opt seccomp=unconfined
+On Ubuntu or Debian with Distrobox and Podman, run these commands on the host.
 
-toolbox enter llama-rocm-10.0
+```sh
+export DBX_CONTAINER_MANAGER=podman
+distrobox create --name llama-rocm-10.0 --image docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0
+distrobox enter llama-rocm-10.0
 ```
+
+For a standalone server, see [Docker Compose](docs/docker-compose-how-to.md) or [rootless Podman](#rootless-podman).
 
 ### 2. Check GPU Access
 Inside the toolbox:
@@ -222,9 +219,14 @@ Inside the toolbox:
 llama-cli --list-devices
 ```
 
-### 3. Download Model
-Example: Qwen3 Coder 30B (BF16)
-Consider: setting your Hugging Face HF_TOKEN for faster downloads
+On Strix Halo, check that ROCm detects `gfx1151` or the expected Radeon device. A stale `HSA_OVERRIDE_GFX_VERSION` in your host shell can cause Distrobox to report another architecture. Remove an obsolete override from your shell startup files, run `unset HSA_OVERRIDE_GFX_VERSION` on the host and re-enter the container.
+
+### 3. Download a model on the host
+
+Open a second terminal **on the host** and run the following commands from your home directory. Toolbx and Distrobox share this directory. Install the Hugging Face CLI with `pipx install huggingface_hub` if `hf` is missing. Run `pipx ensurepath` and open a new terminal if needed. Use `hf auth login` for gated models.
+
+For example, download both BF16 shards of Qwen3 Coder 30B.
+
 ```bash
 HF_XET_HIGH_PERFORMANCE=1 hf download unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF \
   BF16/Qwen3-Coder-30B-A3B-Instruct-BF16-00001-of-00002.gguf \
@@ -235,7 +237,18 @@ HF_XET_HIGH_PERFORMANCE=1 hf download unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF 
   --local-dir models/qwen3-coder-30B-A3B/
 ```
 
-### 4. Run Inference
+For conversion from Hugging Face weights, use a host checkout of [llama.cpp](https://github.com/ggml-org/llama.cpp) and a separate Python environment. From that checkout, install the converter’s matching dependencies.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements/requirements-convert_hf_to_gguf.txt
+.venv/bin/python convert_hf_to_gguf.py --help
+```
+
+### 4. Run inference
+
+Return to the container terminal and run `cd ~` so the model paths match the host downloads.
+
 > ⚠️ **IMPORTANT**: Always use **flash attention** (`-fa 1`) and **resident loading** (`--load-mode none`) on Strix Halo to avoid crashes/slowdowns.
 
 **Server Mode (API):**
@@ -259,11 +272,34 @@ llama-cli --load-mode none -ngl 999 -fa 1 \
 
 ### 5. Manual updates
 
-AI Toolbox Cockpit is the recommended update path. If you created the Toolbx container manually, the repository script can refresh it to the latest nightly or stable build:
+Stop active workloads and save changes stored only inside the container. Run the script from the repository on the host. It uses Distrobox with Podman on Ubuntu, Debian and Debian derivatives, and Toolbx elsewhere. It pulls first and restores the previous container name if creation fails. A successful replacement discards the old container’s writable layer.
 
 ```bash
-./refresh-toolboxes.sh all
+./refresh-toolboxes.sh llama-rocm-10.0
 ```
+
+Use `all` to create or replace **every** listed toolbox, including experimental images.
+
+### Rootless Podman
+
+With Podman and crun, `--group-add keep-groups` keeps your host GPU permissions. Check access from the host with either command.
+
+```sh
+podman run --rm --device /dev/dri --device /dev/kfd --group-add keep-groups docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0 llama-cli --list-devices
+podman run --rm --device /dev/dri --group-add keep-groups docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv llama-cli --list-devices
+```
+
+Replace `MODEL.gguf` with a filename under `~/models`. Use the first shard for a split model.
+
+```sh
+podman run --rm --device /dev/dri --device /dev/kfd --group-add keep-groups \
+  -v "$HOME/models:/models:ro" -p 127.0.0.1:8080:8080 \
+  docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0 \
+  llama-server --host 0.0.0.0 --port 8080 -m /models/MODEL.gguf \
+  -c 8192 -ngl 999 -fa 1 --load-mode none
+```
+
+For RADV, use the `vulkan-radv` tag and omit `--device /dev/kfd`. On SELinux hosts, use `:ro,z` only for a dedicated model directory that can be relabelled for shared container access.
 
 ## Legacy Benchmark Archive
 
