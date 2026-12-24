@@ -212,6 +212,8 @@ distrobox enter llama-rocm-10.0
 
 For a standalone server, see [Docker Compose](docs/docker-compose-how-to.md) or [rootless Podman](#rootless-podman).
 
+The RADV image includes FFmpeg and ffprobe for video uploads.
+
 ### 2. Check GPU Access
 Inside the toolbox:
 
