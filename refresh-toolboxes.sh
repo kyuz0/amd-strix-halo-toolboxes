@@ -12,7 +12,6 @@ TOOLBOXES["gufo-rocm-10.0"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-
 TOOLBOXES["llama-rocm-10.0-engramhalo"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-engramhalo"
 TOOLBOXES["llama-rocm-10.0-strix-llama"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-strix-llama"
 TOOLBOXES["llama-rocm-7.2.4-rdma-fix"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-7.2.4-rdma-fix"
-TOOLBOXES["llama-rocm-7.2.4-turboquant"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-7.2.4-turboquant"
 TOOLBOXES["llama-rocm-10.0-rocmfpx"]="docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-rocmfpx"
 TOOLBOXES["llama-vulkan-rocmfpx"]="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-rocmfpx"
 TOOLBOXES["llama-therock-nightly"]="docker.io/kyuz0/amd-strix-halo-toolboxes:therock-nightly"
@@ -33,7 +32,6 @@ function usage() {
   echo "  - llama-rocm-7.2.4-rdma-fix"
   echo "  - llama-rocm-10.0-rocmfpx"
   echo "  - llama-vulkan-rocmfpx"
-  echo "  - llama-rocm-7.2.4-turboquant"
   echo "  - llama-therock-nightly"
   exit 1
 }
