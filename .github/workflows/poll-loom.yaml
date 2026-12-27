@@ -38,16 +38,26 @@ jobs:
           LATEST_VERSION=$(python3 -c 'import json,urllib.request; print(json.load(urllib.request.urlopen("https://pypi.org/pypi/hrx-loom/json"))["info"]["version"])')
           [[ "$LATEST_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid Loom release" >&2; exit 1; }
           if [[ "$EVENT_NAME" != push ]]; then
-            if CONFIG=$(skopeo inspect --config docker://docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom 2>registry-error.txt); then
-              PUBLISHED_VERSION=$(jq -er '.config.Labels["org.opencontainers.image.version"]' <<< "$CONFIG")
-              if [[ "$LATEST_VERSION" == "$PUBLISHED_VERSION" ]]; then
-                echo "Published Loom $LATEST_VERSION is current."
-                exit 0
+            for attempt in 1 2 3 4; do
+              if CONFIG=$(skopeo inspect --config docker://docker.io/kyuz0/amd-strix-halo-toolboxes:rocm-10.0-loom 2>registry-error.txt); then
+                PUBLISHED_VERSION=$(jq -er '.config.Labels["org.opencontainers.image.version"]' <<< "$CONFIG")
+                if [[ "$LATEST_VERSION" == "$PUBLISHED_VERSION" ]]; then
+                  echo "Published Loom $LATEST_VERSION is current."
+                  exit 0
+                fi
+                break
               fi
-            elif ! grep -Eqi 'manifest unknown|name unknown|manifest.*not found' registry-error.txt; then
+              if grep -Eqi 'manifest unknown|name unknown|manifest.*not found' registry-error.txt; then
+                break
+              fi
               cat registry-error.txt >&2
-              exit 1
-            fi
+              if (( attempt == 4 )) || ! grep -Eqi '(^|[^0-9])5[0-9]{2}([^0-9]|$)|connection reset|timed? out|timeout' registry-error.txt; then
+                exit 1
+              fi
+              delay=$((5 << (attempt - 1)))
+              echo "Registry unavailable. Retrying in ${delay}s."
+              sleep "$delay"
+            done
           fi
           # A single publication workflow owns the Loom image channel.
           if [[ "$EVENT_NAME" != push ]]; then
